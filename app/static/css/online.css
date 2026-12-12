@@ -9,6 +9,26 @@
 .btn-block{width:100%;margin-top:14px}
 @media(max-width:640px){.auth-area .btn{padding:10px 13px;font-size:.88rem}}
 
+/* ----- celular: barra superior sem estourar a largura -----
+   logo + som + nível + Entrar + Criar conta não cabem lado a lado
+   numa tela estreita; sem isto a página fica mais larga que a tela,
+   os botões saem pela direita e sobra uma faixa vazia ao lado. */
+html,body{overflow-x:clip}
+@media(max-width:640px){
+  .topbar-in{gap:8px}
+  .xp-pill{display:none}
+  .sound-btn{margin-left:0}
+  .auth-area{margin-left:auto}
+}
+@media(max-width:480px){
+  .wrap{padding:0 14px}
+  .logo{font-size:1.12rem;gap:8px}
+  .logo-mark{width:34px;height:34px}
+  .sound-btn{width:40px;height:40px}
+  .auth-area{gap:6px}
+  .auth-area .btn{padding:9px 11px;font-size:.86rem;white-space:nowrap}
+}
+
 /* ----- modais ----- */
 .modal-backdrop{position:fixed;inset:0;z-index:60;background:rgba(20,8,46,.72);
   display:grid;place-items:center;padding:18px}
