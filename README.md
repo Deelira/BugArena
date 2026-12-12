@@ -7,7 +7,7 @@
 | Versão | Onde | O que tem |
 |---|---|---|
 | **Demo pública** | [deelira.github.io/BugArena](https://deelira.github.io/BugArena/) | O `index.html` da raiz: arquivo único, sem login, todos os modos solo e duelo contra o bot. |
-| **Versão online completa** | _URL será preenchida após o deploy na Render (serviço `bugarena` do `render.yaml`)_ | Tudo da demo **+ conta de jogador, XP salvo, perfil, ranking e duelo online 1 contra 1 em tempo real**. |
+| **Versão online completa** | [bugarena-yxdo.onrender.com](https://bugarena-yxdo.onrender.com/) | Tudo da demo **+ conta de jogador, XP salvo, perfil, ranking e duelo online 1 contra 1 em tempo real**. |
 
 Visitante joga os modos solo nas duas versões. Na versão online, quem está logado salva o XP de cada partida solo, aparece no ranking e pode desafiar um amigo com código de sala.
 
@@ -93,15 +93,13 @@ A suíte cobre cadastro/login/logout e duplicidades, salvamento de pontuação/p
 
 Veja `.env.example`. Nenhum segredo real fica no repositório.
 
-## Deploy na Render
+## Deploy
 
-O `render.yaml` é um Blueprint pronto: serviço web Python (plano gratuito) + PostgreSQL gratuito vinculado como `DATABASE_URL`, `SECRET_KEY` gerada pela Render e start com gunicorn + worker gevent-websocket (1 worker, por causa das salas em memória).
+A versão online roda em [bugarena-yxdo.onrender.com](https://bugarena-yxdo.onrender.com/): serviço web Python no plano gratuito da Render (start com gunicorn + worker gevent-websocket, 1 worker por causa das salas em memória) e PostgreSQL gratuito externo no Supabase, ligado pela variável `DATABASE_URL`. O banco ficou fora da Render porque ela permite um único PostgreSQL gratuito por conta, e esse já é usado por outro projeto.
 
-1. Na Render: **New → Blueprint**, conecte este repositório e confirme.
-2. Aguarde o build e o primeiro deploy; confira `GET /healthz`.
-3. Preencha a URL final na tabela "Duas versões" deste README.
+Para reproduzir: crie um PostgreSQL gratuito (Supabase, Neon ou similar), depois na Render crie um Web Service a partir deste repositório (branch `main`, plano Free) com build `pip install -r requirements.txt`, o start command acima e as variáveis `DATABASE_URL`, `SECRET_KEY`, `SOCKETIO_ASYNC_MODE=gevent` e `PYTHON_VERSION=3.12.7`. Confira `GET /healthz` ao final. O `render.yaml` guarda a mesma configuração como referência.
 
-Avisos do plano gratuito: o serviço hiberna sem uso (primeiro acesso demora), a Render permite um PostgreSQL gratuito por workspace e esse banco expira 30 dias após a criação, com 14 dias de carência para upgrade antes da exclusão. Para manter contas e ranking a longo prazo, migre o banco para um plano pago ou outro provedor e troque só a `DATABASE_URL`.
+Aviso do plano gratuito: o serviço hiberna sem uso, então o primeiro acesso depois de um tempo parado pode demorar até um minuto.
 
 ## Roadmap
 
@@ -110,7 +108,7 @@ Avisos do plano gratuito: o serviço hiberna sem uso (primeiro acesso demora), a
 - [x] Revisão por período do curso (1º ao 4º)
 - [x] Contas, XP salvo, perfil e ranking
 - [x] Duelos online entre jogadores reais, com salas por código
-- [ ] Deploy público da versão online (Render)
+- [x] Deploy público da versão online (Render + Supabase)
 - [ ] Novas trilhas e períodos
 - [ ] Ligas/torneios e revanche com um clique
 

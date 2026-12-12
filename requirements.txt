@@ -5,3 +5,4 @@ gunicorn>=21,<28
 gevent>=24
 gevent-websocket>=0.10
 pg8000>=1.31
+packaging>=24
