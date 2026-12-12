@@ -1,0 +1,209 @@
+"""Fluxo completo do duelo online com dois clientes Socket.IO."""
+from tests.conftest import FIXED_QUESTIONS, ApiClient, wait_event
+
+
+def socket_client(app, api):
+    return app.extensions["socketio"].test_client(app, flask_test_client=api.http)
+
+
+def correct_answer(question, payload):
+    """Resposta certa no formato que o cliente manda."""
+    if question["type"] == "mc":
+        return payload["question"]["opts"].index(question["opts"][question["a"]])
+    if question["type"] == "bug":
+        return question["a"]
+    return question["accept"][0]
+
+
+def wrong_answer(question, payload):
+    if question["type"] == "mc":
+        right = correct_answer(question, payload)
+        return next(i for i in range(len(payload["question"]["opts"])) if i != right)
+    if question["type"] == "bug":
+        return next(i for i in range(len(question["lines"])) if i != question["a"])
+    return "resposta-errada-xyz"
+
+
+def start_duel(app):
+    """Cria dois jogadores logados e uma sala pronta para o duelo."""
+    api_a, api_b = ApiClient(app), ApiClient(app)
+    user_a = api_a.register("jogadora", "a@exemplo.com")
+    user_b = api_b.register("jogadorb", "b@exemplo.com")
+    sock_a, sock_b = socket_client(app, api_a), socket_client(app, api_b)
+    assert sock_a.is_connected() and sock_b.is_connected()
+    sock_a.emit("duel:create")
+    created = wait_event(sock_a, "duel:created")
+    return api_a, api_b, user_a, user_b, sock_a, sock_b, created["code"]
+
+
+def test_duel_requires_login(app):
+    anon = app.extensions["socketio"].test_client(app)
+    assert not anon.is_connected()
+
+
+def test_full_duel_flow(app):
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    assert len(code) == 6
+
+    # não pode duelar contra si mesmo nem entrar em sala inexistente
+    sock_a.emit("duel:join", {"code": code})
+    assert "si mesmo" in wait_event(sock_a, "duel:error")["message"]
+    sock_b.emit("duel:join", {"code": "ZZZZZZ"})
+    assert "não encontrada" in wait_event(sock_b, "duel:error")["message"]
+
+    sock_b.emit("duel:join", {"code": code.lower()})  # código é case-insensitive
+    wait_event(sock_a, "duel:starting")
+    wait_event(sock_b, "duel:starting")
+
+    # terceiro jogador não entra
+    api_c = ApiClient(app)
+    api_c.register("jogadorc", "c@exemplo.com")
+    sock_c = socket_client(app, api_c)
+    sock_c.emit("duel:join", {"code": code})
+    assert "cheia" in wait_event(sock_c, "duel:error")["message"]
+    sock_c.disconnect()
+
+    # 5 rodadas: A sempre acerta, B sempre erra
+    for round_no in range(1, 6):
+        question = FIXED_QUESTIONS[round_no - 1]
+        payload_a = wait_event(sock_a, "duel:question")
+        payload_b = wait_event(sock_b, "duel:question")
+        assert payload_a["round"] == round_no
+        # a pergunta enviada NÃO vaza resposta/explicação
+        for payload in (payload_a, payload_b):
+            assert "a" not in payload["question"]
+            assert "accept" not in payload["question"]
+            assert "exp" not in payload["question"]
+            assert "hint" not in payload["question"]
+        # os dois veem a mesma pergunta
+        assert payload_a["question"]["q"] == payload_b["question"]["q"]
+
+        sock_a.emit("duel:answer", {"round": round_no,
+                                    "answer": correct_answer(question, payload_a)})
+        ack = wait_event(sock_a, "duel:answer_ack")
+        assert "correct" not in ack  # não revela acerto antes do fim da rodada
+        wait_event(sock_b, "duel:opponent_answered")
+
+        # resposta duplicada é recusada
+        sock_a.emit("duel:answer", {"round": round_no,
+                                    "answer": correct_answer(question, payload_a)})
+        assert "já respondeu" in wait_event(sock_a, "duel:error")["message"]
+
+        sock_b.emit("duel:answer", {"round": round_no,
+                                    "answer": wrong_answer(question, payload_b)})
+        result_a = wait_event(sock_a, "duel:round_result")
+        result_b = wait_event(sock_b, "duel:round_result")
+        assert result_a["correct_answer"]["explanation"] == question["exp"]
+        assert result_a["results"][str(user_a["id"])]["correct"] is True
+        assert result_a["results"][str(user_a["id"])]["points"] > 500
+        assert result_b["results"][str(user_b["id"])]["correct"] is False
+        assert result_b["results"][str(user_b["id"])]["points"] == 0
+
+    finished_a = wait_event(sock_a, "duel:finished")
+    finished_b = wait_event(sock_b, "duel:finished")
+    assert finished_a["winner"]["username"] == "jogadora"
+    assert finished_a["draw"] is False and finished_a["wo"] is False
+    assert finished_b["xp_gained"][str(user_b["id"])] == 0
+    xp_a = finished_a["xp_gained"][str(user_a["id"])]
+    assert xp_a > 0
+
+    # resultado salvo uma única vez: perfil e ranking dos dois
+    profile_a = api_a.get("/api/profile").get_json()
+    profile_b = api_b.get("/api/profile").get_json()
+    assert profile_a["xp_total"] == xp_a
+    assert profile_a["duels"] == {"played": 1, "wins": 1, "draws": 0, "losses": 0}
+    assert profile_b["duels"] == {"played": 1, "wins": 0, "draws": 0, "losses": 1}
+    ranking = api_a.get("/api/ranking").get_json()["ranking"]
+    assert ranking[0]["username"] == "jogadora"
+    assert ranking[0]["duel_wins"] == 1
+
+
+def test_round_timeout_and_leave_wo(make_app):
+    app = make_app(DUEL_ROUND_SECONDS=0.3)
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    sock_b.emit("duel:join", {"code": code})
+    wait_event(sock_a, "duel:question")
+    wait_event(sock_b, "duel:question")
+
+    # ninguém responde: o servidor encerra a rodada pelo relógio
+    result = wait_event(sock_a, "duel:round_result")
+    assert result["results"][str(user_a["id"])]["answered"] is False
+    assert result["results"][str(user_b["id"])]["points"] == 0
+
+    # desistir entrega o duelo por WO
+    sock_b.emit("duel:leave")
+    finished = wait_event(sock_a, "duel:finished")
+    assert finished["wo"] is True
+    assert finished["winner"]["username"] == "jogadora"
+    assert api_b.get("/api/profile").get_json()["duels"]["losses"] == 1
+
+
+def test_disconnect_wo_after_reconnect_window(app):
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    sock_b.emit("duel:join", {"code": code})
+    wait_event(sock_a, "duel:question")
+    wait_event(sock_b, "duel:question")
+
+    sock_b.disconnect()
+    notice = wait_event(sock_a, "duel:opponent_disconnected")
+    assert notice["username"] == "jogadorb"
+    assert notice["reconnect_seconds"] == app.config["DUEL_RECONNECT_SECONDS"]
+
+    finished = wait_event(sock_a, "duel:finished", timeout=5)
+    assert finished["wo"] is True
+    assert finished["winner"]["username"] == "jogadora"
+    profile_b = api_b.get("/api/profile").get_json()
+    assert profile_b["duels"] == {"played": 1, "wins": 0, "draws": 0, "losses": 1}
+
+
+def test_reconnect_within_window_restores_duel(make_app):
+    app = make_app(DUEL_RECONNECT_SECONDS=3.0)
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    sock_b.emit("duel:join", {"code": code})
+    wait_event(sock_a, "duel:question")
+    payload_b = wait_event(sock_b, "duel:question")
+
+    sock_b.disconnect()
+    wait_event(sock_a, "duel:opponent_disconnected")
+
+    # mesmo usuário volta dentro da janela: recebe o estado da rodada
+    sock_b2 = socket_client(app, api_b)
+    state = wait_event(sock_b2, "duel:state")
+    assert state["code"] == code
+    assert state["status"] == "playing"
+    assert state["question"]["q"] == payload_b["question"]["q"]
+    assert "exp" not in state["question"]
+    wait_event(sock_a, "duel:opponent_reconnected")
+
+    # e o duelo continua normalmente
+    question = FIXED_QUESTIONS[0]
+    sock_b2.emit("duel:answer", {"round": 1, "answer": correct_answer(question, state)})
+    wait_event(sock_b2, "duel:answer_ack")
+    sock_a.emit("duel:answer", {"round": 1, "answer": wrong_answer(question, payload_b)})
+    result = wait_event(sock_a, "duel:round_result")
+    assert result["results"][str(user_b["id"])]["correct"] is True
+
+    sock_a.emit("duel:leave")
+    finished = wait_event(sock_b2, "duel:finished")
+    assert finished["wo"] is True
+    assert finished["winner"]["username"] == "jogadorb"
+
+
+def test_duel_draw_when_both_score_the_same(app):
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    sock_b.emit("duel:join", {"code": code})
+    for round_no in range(1, 6):
+        question = FIXED_QUESTIONS[round_no - 1]
+        payload_a = wait_event(sock_a, "duel:question")
+        payload_b = wait_event(sock_b, "duel:question")
+        sock_a.emit("duel:answer", {"round": round_no,
+                                    "answer": wrong_answer(question, payload_a)})
+        sock_b.emit("duel:answer", {"round": round_no,
+                                    "answer": wrong_answer(question, payload_b)})
+        wait_event(sock_a, "duel:round_result")
+        wait_event(sock_b, "duel:round_result")
+    finished = wait_event(sock_a, "duel:finished")
+    assert finished["draw"] is True
+    assert finished["winner"] is None
+    assert api_a.get("/api/profile").get_json()["duels"]["draws"] == 1
+    assert api_b.get("/api/profile").get_json()["duels"]["draws"] == 1

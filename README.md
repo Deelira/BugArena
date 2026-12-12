@@ -2,9 +2,14 @@
 
 **Aprenda programação jogando.** A BugArena é um jogo de quiz e duelos de código criado para quem tem dificuldade com lógica de programação e quer treinar de um jeito leve, rápido e divertido — no celular ou no computador, direto do navegador.
 
-## Como jogar
+## Duas versões
 
-Abra o `index.html` no navegador ou acesse a versão online publicada a partir deste repositório. Não precisa instalar nada nem criar conta.
+| Versão | Onde | O que tem |
+|---|---|---|
+| **Demo pública** | [deelira.github.io/BugArena](https://deelira.github.io/BugArena/) | O `index.html` da raiz: arquivo único, sem login, todos os modos solo e duelo contra o bot. |
+| **Versão online completa** | _URL será preenchida após o deploy na Render (serviço `bugarena` do `render.yaml`)_ | Tudo da demo **+ conta de jogador, XP salvo, perfil, ranking e duelo online 1 contra 1 em tempo real**. |
+
+Visitante joga os modos solo nas duas versões. Na versão online, quem está logado salva o XP de cada partida solo, aparece no ranking e pode desafiar um amigo com código de sala.
 
 ## Modos de jogo
 
@@ -13,6 +18,7 @@ Abra o `index.html` no navegador ou acesse a versão online publicada a partir d
 - **Ache o Bug** — encontre a linha errada do código antes do tempo acabar.
 - **Duelo de Código** — melhor de 5 contra o bot **B.U.G.**, com barra de corrida mostrando quem está na frente.
 - **Maratona de Férias** — 20 perguntas misturando os quatro primeiros períodos do curso, para revisar tudo de uma vez.
+- **Duelo online** (versão completa) — dois jogadores reais, a mesma pergunta ao mesmo tempo, 5 rodadas, servidor controlando relógio, respostas e pontos (500 pelo acerto + até 500 pela velocidade). Caiu a conexão? Tem uma janela de reconexão; se não voltar, perde por WO.
 
 ## Conteúdo
 
@@ -23,19 +29,90 @@ São **100 desafios** em trilhas de Lógica, JavaScript, Python e Web & API, mai
 - **3º período** — Estrutura de Dados e Algoritmos, Banco de Dados I, Engenharia de Requisitos, Física
 - **4º período** — Engenharia de Software I, Álgebra Linear, Sistemas Operacionais, Paradigmas de Linguagens de Programação, Informática e Sociedade
 
-No pódio, o jogo mostra o desempenho por período e indica qual repassar primeiro.
+No pódio, o jogo mostra o desempenho por período e indica qual repassar primeiro. O servidor usa exatamente o mesmo banco de 100 desafios da demo (`app/questions.json`, regenerável com `python scripts/extract_questions.py`).
 
-## Tecnologias
+## Arquitetura da versão online
 
-HTML, CSS e JavaScript puro, em um único arquivo, sem dependências. Interface pensada para celular e computador, com timer, sons de acerto e erro, confete e pódio final.
+```
+index.html                  demo pública (GitHub Pages) — arquivo único, sem login
+run.py                      ponto de entrada (local e gunicorn)
+app/
+  __init__.py               factory do Flask + CSRF + cookies de sessão
+  models.py                 User, Score, DuelMatch (SQLAlchemy)
+  auth.py                   cadastro/login (usuário ou e-mail)/logout
+  api.py                    salvar pontuação solo, perfil, ranking
+  sockets.py                salas e regras do duelo online (Socket.IO)
+  questions.py/.json        os 100 desafios + validação e conferência de respostas
+  templates/index.html      página do jogo servida pelo Flask
+  static/css|js             jogo solo (game.*) + camada online (online.*)
+tests/                      pytest: auth, pontuações, duelo completo, smoke
+render.yaml                 Blueprint da Render (web + PostgreSQL gratuitos)
+```
+
+Decisões principais:
+
+- **Flask + Flask-SocketIO + SQLAlchemy**, front em HTML/CSS/JS puro reaproveitando a identidade e os modos da demo (sem framework de front: o jogo já era vanilla e funciona bem assim).
+- **O servidor é a autoridade do duelo**: sorteia as perguntas, embaralha as alternativas, controla o tempo e só revela a resposta certa e a explicação no fim de cada rodada. O cliente nunca recebe a resposta antes de responder.
+- **XP calculado no servidor** (pontos ÷ 10, como no solo), com validação de limites plausíveis por modo e idempotência por partida — clique duplo não duplica XP.
+- **Segurança básica**: senha com hash (Werkzeug), unicidade case-insensitive de usuário/e-mail, cookie de sessão HttpOnly + SameSite=Lax, token CSRF em todo POST da API, hash de senha nunca exposto.
+- **Salas em memória** ⇒ deploy com **1 worker** gevent. Para escalar depois, o caminho é Redis como message queue do Socket.IO.
+- Banco: **PostgreSQL** via `DATABASE_URL` em produção (aceita `postgres://`), **SQLite local** por padrão para desenvolver e testar.
+
+## Como rodar localmente
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run.py                    # http://localhost:5000
+```
+
+Sem nenhuma variável de ambiente, usa SQLite local e uma chave de sessão só de desenvolvimento (com aviso no log).
+
+## Testes
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/ -q
+```
+
+A suíte cobre cadastro/login/logout e duplicidades, salvamento de pontuação/perfil/ranking, o fluxo completo de duelo com dois clientes Socket.IO (criar sala, entrar, 5 rodadas, vencedor, resultado salvo para os dois), timeout de rodada, desconexão com WO, reconexão dentro da janela e smoke da página/modos solo.
+
+## Variáveis de ambiente
+
+| Variável | Para quê | Padrão |
+|---|---|---|
+| `DATABASE_URL` | PostgreSQL em produção (`postgres://` também é aceito) | SQLite local |
+| `SECRET_KEY` | Assinatura da sessão — obrigatória em produção | chave de dev (só local) |
+| `COOKIE_SECURE` | `1` força cookie só via HTTPS | ligado automaticamente na Render |
+| `SOCKETIO_ASYNC_MODE` | `gevent` em produção | `threading` (dev) |
+| `DUEL_ROUND_SECONDS` | Tempo por rodada do duelo | `30` |
+| `DUEL_RECONNECT_SECONDS` | Janela de reconexão antes do WO | `30` |
+| `DUEL_REVEAL_SECONDS` | Pausa mostrando a explicação entre rodadas | `4` |
+| `PORT` | Porta do servidor | `5000` local; a Render injeta a dela |
+
+Veja `.env.example`. Nenhum segredo real fica no repositório.
+
+## Deploy na Render
+
+O `render.yaml` é um Blueprint pronto: serviço web Python (plano gratuito) + PostgreSQL gratuito vinculado como `DATABASE_URL`, `SECRET_KEY` gerada pela Render e start com gunicorn + worker gevent-websocket (1 worker, por causa das salas em memória).
+
+1. Na Render: **New → Blueprint**, conecte este repositório e confirme.
+2. Aguarde o build e o primeiro deploy; confira `GET /healthz`.
+3. Preencha a URL final na tabela "Duas versões" deste README.
+
+Avisos do plano gratuito: o serviço hiberna sem uso (primeiro acesso demora), a Render permite um PostgreSQL gratuito por workspace e esse banco expira 30 dias após a criação, com 14 dias de carência para upgrade antes da exclusão. Para manter contas e ranking a longo prazo, migre o banco para um plano pago ou outro provedor e troque só a `DATABASE_URL`.
 
 ## Roadmap
 
 - [x] Quiz com trilhas, pontos por velocidade e explicações
 - [x] Duelo de código contra bot
 - [x] Revisão por período do curso (1º ao 4º)
-- [ ] Duelos online entre jogadores reais, com salas e ranking (React + WebSocket + Flask/Socket.IO + PostgreSQL)
+- [x] Contas, XP salvo, perfil e ranking
+- [x] Duelos online entre jogadores reais, com salas por código
+- [ ] Deploy público da versão online (Render)
 - [ ] Novas trilhas e períodos
+- [ ] Ligas/torneios e revanche com um clique
 
 ## Autor
 

@@ -1,0 +1,7 @@
+Flask>=3.0,<4
+Flask-SocketIO>=5.3,<6
+Flask-SQLAlchemy>=3.1,<4
+gunicorn>=21,<28
+gevent>=24
+gevent-websocket>=0.10
+pg8000>=1.31

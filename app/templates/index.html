@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>BugArena — Quiz e Duelo de Código</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css') }}">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="logo" href="#topo"><span class="logo-mark">&lt;/&gt;</span>BugArena</a>
+    <nav class="topnav">
+      <a href="#jogar">Jogar</a>
+      <a href="#faculdade">Faculdade</a>
+      <a href="#trilhas">Trilhas</a>
+      <a href="#metodo">Método</a>
+      <a href="#online">Duelo online</a>
+      <a href="#ranking">Ranking</a>
+    </nav>
+    <button class="sound-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Ligar ou desligar o som do jogo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"></path>
+        <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+        <path class="waves" d="M18.4 5.6a9 9 0 0 1 0 12.8"></path>
+      </svg>
+    </button>
+    <div class="xp-pill"><span class="lvl" id="lvlPill">Nv. 1</span><span><span id="xpTotal">0</span> XP</span></div>
+    <div class="auth-area" id="authArea">
+      <button class="btn btn-small btn-ghost-light" type="button" id="openLoginBtn">Entrar</button>
+      <button class="btn btn-small btn-gold" type="button" id="openRegisterBtn">Criar conta</button>
+    </div>
+  </div>
+</header>
+
+<main id="topo">
+  <div class="lobby">
+    <span class="float-shape" style="top:36px;left:4%;font-size:40px" aria-hidden="true">&lt;/&gt;</span>
+    <span class="float-shape" style="top:120px;right:5%;font-size:34px" aria-hidden="true">{ }</span>
+    <span class="float-shape" style="top:330px;left:2.5%;font-size:30px" aria-hidden="true">=&gt;</span>
+    <span class="float-shape" style="bottom:90px;right:3%;font-size:36px" aria-hidden="true">[ ]</span>
+    <span class="float-shape" style="bottom:200px;left:46%;font-size:26px" aria-hidden="true">;</span>
+    <div class="wrap lobby-in">
+      <div class="hero-grid">
+        <div>
+          <span class="eyebrow"><span class="dot"></span>quiz + duelo de código, num projeto só</span>
+          <h1>Aprenda a programar <span class="hl">jogando</span>, não <span class="hl2">decorando</span>.</h1>
+          <p class="hero-sub">Desafios curtos, botões grandes, pontos por rapidez e explicação em linguagem simples a cada resposta. Errou? Aprendeu. Acertou rápido? Pontuou mais.</p>
+          <div class="hero-stats">
+            <div><b id="statDesafios">100</b><span>desafios</span></div>
+            <div><b>5</b><span>modos de jogo</span></div>
+            <div><b>1º–4º</b><span>períodos p/ revisar</span></div>
+            <div><b>1.000</b><span>pts por acerto</span></div>
+          </div>
+        </div>
+        <div class="demo" aria-label="Desafio rápido de exemplo">
+          <div class="demo-head"><span class="live">AO VIVO</span><b>Desafio rápido — testa aí</b></div>
+          <div class="demo-code"><span class="tok-k">let</span> <span class="tok-v">pontos</span> = <span class="tok-n">10</span>;
+<span class="tok-v">pontos</span> += <span class="tok-n">5</span>;
+<span class="tok-v">pontos</span> *= <span class="tok-n">2</span>;
+<span class="tok-f">console.log</span>(<span class="tok-v">pontos</span>); <span class="tok-c">// ?</span></div>
+          <p class="demo-q">O que aparece no console?</p>
+          <div class="answers" id="miniOpts"></div>
+          <p class="demo-feedback" id="miniFeedback" aria-live="polite">Toca numa resposta — é assim que o jogo funciona.</p>
+        </div>
+      </div>
+
+      <div class="pick" id="jogar">
+        <div class="pick-step"><span class="n">1</span><h2>Escolha a trilha</h2></div>
+        <div class="chips" id="trailChips" role="group" aria-label="Trilha de estudo">
+          <button class="chip" type="button" data-trail="todas" aria-pressed="true">Todas as trilhas</button>
+          <button class="chip" type="button" data-trail="logica" aria-pressed="false"><span class="mono">if</span> Lógica</button>
+          <button class="chip" type="button" data-trail="js" aria-pressed="false"><span class="mono">=&gt;</span> JavaScript</button>
+          <button class="chip" type="button" data-trail="python" aria-pressed="false"><span class="mono">def</span> Python</button>
+          <button class="chip" type="button" data-trail="web" aria-pressed="false"><span class="mono">&lt;/&gt;</span> Web &amp; API</button>
+        </div>
+        <p class="pick-sub">…ou revise a faculdade — Ciência da Computação, Católica PB (Cajazeiras), rumo ao 5º período:</p>
+        <div class="chips" id="periodChips" role="group" aria-label="Período da faculdade para revisar">
+          <button class="chip" type="button" data-trail="p1" aria-pressed="false">1º período</button>
+          <button class="chip" type="button" data-trail="p2" aria-pressed="false">2º período</button>
+          <button class="chip" type="button" data-trail="p3" aria-pressed="false">3º período</button>
+          <button class="chip" type="button" data-trail="p4" aria-pressed="false">4º período</button>
+          <button class="chip" type="button" data-trail="revisao" aria-pressed="false">Revisão geral 1º → 4º</button>
+        </div>
+
+        <div class="pick-step"><span class="n">2</span><h2>Escolha o modo e jogue</h2></div>
+        <button class="mode-wide" type="button" data-start="maratona">
+          <span class="mode-icon">1→4</span>
+          <span>
+            <h3>Maratona de Férias</h3>
+            <p>20 perguntas misturando tudo do 1º ao 4º período — Algoritmos, Cálculo, POO, Banco de Dados, Estrutura de Dados, Álgebra Linear, Engenharia de Software e mais. O simulado jogável pra chegar no 5º período aquecido.</p>
+          </span>
+          <span class="play">Jogar ▸</span>
+        </button>
+        <div class="modes">
+          <button class="mode m-quiz" type="button" data-start="quiz">
+            <span class="mode-icon">?</span>
+            <h3>Quiz Relâmpago</h3>
+            <p>Múltipla escolha e leitura de código, com os botões de símbolos da arena e pontos por velocidade.</p>
+            <span class="meta"><span class="tag">8 perguntas</span><span class="tag">35s cada</span></span>
+            <span class="play">Jogar ▸</span>
+          </button>
+          <button class="mode m-complete" type="button" data-start="complete">
+            <span class="mode-icon">___</span>
+            <h3>Complete o Código</h3>
+            <p>Digite o trecho que falta, de memória. É o treino que faz o código sair da cabeça na hora H.</p>
+            <span class="meta"><span class="tag">digitar de verdade</span><span class="tag">dica disponível</span></span>
+            <span class="play">Jogar ▸</span>
+          </button>
+          <button class="mode m-bug" type="button" data-start="bug">
+            <span class="mode-icon">!</span>
+            <h3>Ache o Bug</h3>
+            <p>Um código quebrado, uma linha culpada. Toque na linha com o erro e treine o olho de quem depura.</p>
+            <span class="meta"><span class="tag">toque na linha</span><span class="tag">olho clínico</span></span>
+            <span class="play">Jogar ▸</span>
+          </button>
+          <button class="mode m-duel" type="button" data-start="duelo">
+            <span class="mode-icon">VS</span>
+            <h3>Duelo de Código</h3>
+            <p>Você contra o B.U.G., o bot da arena. Quem responder certo primeiro leva o ponto. Melhor de 5.</p>
+            <span class="meta"><span class="tag">corrida por ponto</span><span class="tag">treino vs bot</span></span>
+            <span class="play">Jogar ▸</span>
+          </button>
+        </div>
+
+        <div class="stage" id="stage">
+          <div class="stage-top">
+            <span class="stage-mode" id="stageMode">Quiz Relâmpago</span>
+            <div class="progress-segs" id="progressSegs" aria-hidden="true"></div>
+            <div class="hud-pills">
+              <span class="pill streak" id="streakPill" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4-4 6-4 10a4.5 4.5 0 0 0 9 0c0-2-1-3.5-2-5-.3 1.2-1 2-2 2.5C13.6 6.6 13.2 4 12 2z"/></svg>
+                <span id="streakNum">x2</span>
+              </span>
+              <span class="pill" id="scorePill"><span id="hudScore">0</span>&nbsp;pts</span>
+              <button class="quit-btn" id="quitBtn" type="button" aria-label="Encerrar partida">✕</button>
+            </div>
+          </div>
+
+          <div class="duel-board" id="duelBoard">
+            <div class="fighter you">
+              <div class="face">&lt;/&gt;</div>
+              <b>Você</b>
+              <div class="score" id="scoreYou">0</div>
+              <small>responda certo antes dele</small>
+            </div>
+            <div class="vs">VS</div>
+            <div class="fighter bot">
+              <div class="face">B.U.G.</div>
+              <b>B.U.G. (bot)</b>
+              <div class="score" id="scoreBot">0</div>
+              <div class="race-track"><div class="race-fill" id="botRace"></div></div>
+              <small id="botStatus">pensando…</small>
+            </div>
+          </div>
+
+          <div class="play-area" id="playArea">
+            <div class="q-zone">
+              <div class="timer-ring" id="timerRing" aria-label="Tempo restante">
+                <svg viewBox="0 0 84 84" aria-hidden="true">
+                  <circle class="track" cx="42" cy="42" r="34"></circle>
+                  <circle class="bar" id="timerBar" cx="42" cy="42" r="34"></circle>
+                </svg>
+                <span class="t-num" id="hudTime">35</span>
+              </div>
+              <div class="q-card" id="qCard"></div>
+              <div class="q-side"><b id="hudRound">1/8</b>pergunta</div>
+              <span class="points-pop" id="pointsPop" aria-hidden="true">+0</span>
+            </div>
+            <div id="answerZone"></div>
+            <div class="stage-actions" id="stageActions"></div>
+            <div class="hint-box" id="hintBox"></div>
+            <div class="feedback" id="feedback" aria-live="polite"></div>
+          </div>
+
+          <div class="results-area" id="resultsArea"></div>
+
+          <div class="countdown" id="countdown" aria-hidden="true">
+            <div>
+              <div class="count-num" id="countNum">3</div>
+              <div class="count-label" id="countLabel">Prepare-se…</div>
+            </div>
+          </div>
+          <div class="confetti" id="confetti" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="below" id="faculdade">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Revisão da faculdade: do 1º ao 4º período</h2>
+        <p>As perguntas de revisão seguem a grade oficial de Ciência da Computação da Faculdade Católica da Paraíba, em Cajazeiras. Escolha um período ali em cima — ou encare a Maratona de Férias com tudo misturado — e descubra onde você está forte e onde precisa repassar antes do 5º período.</p>
+      </div>
+      <div class="periods">
+        <article class="period-card">
+          <span class="per-num" style="background:var(--red)">1º período</span>
+          <h3>A base</h3>
+          <p>Primeiros passos: pensar como algoritmo e sobreviver ao Cálculo I.</p>
+          <ul><li>Algoritmos e Lógica de Programação</li><li>Cálculo I</li><li>Introdução à Computação</li><li>Português Instrumental</li><li>Eletiva I</li></ul>
+        </article>
+        <article class="period-card">
+          <span class="per-num" style="background:var(--blue)">2º período</span>
+          <h3>Objetos e máquina</h3>
+          <p>Programação orientada a objetos e o que acontece dentro do computador.</p>
+          <ul><li>Programação Orientada a Objetos</li><li>Arquitetura e Organização de Computadores</li><li>Cálculo II</li><li>Metodologia do Trabalho Científico</li><li>Inglês Instrumental</li></ul>
+        </article>
+        <article class="period-card">
+          <span class="per-num" style="background:var(--yellow)">3º período</span>
+          <h3>Dados e estruturas</h3>
+          <p>Guardar, organizar e recuperar informação sem perder a cabeça.</p>
+          <ul><li>Estrutura de Dados e Algoritmos</li><li>Banco de Dados I</li><li>Engenharia de Requisitos</li><li>Matemática Aplicada à Computação</li><li>Física</li><li>Introdução à Administração</li></ul>
+        </article>
+        <article class="period-card">
+          <span class="per-num" style="background:var(--green)">4º período</span>
+          <h3>Software de verdade</h3>
+          <p>Construir sistema em equipe, com matemática pesada no caminho.</p>
+          <ul><li>Engenharia de Software I</li><li>Álgebra Linear</li><li>Paradigmas de Linguagens de Programação</li><li>Sistemas Operacionais</li><li>Teoria da Computação</li><li>Informática e Sociedade</li></ul>
+        </article>
+      </div>
+      <div class="next-period">
+        <h3>E no 5º período, o que vem aí?</h3>
+        <p>Banco de Dados II, Engenharia de Software II, Estatística e Probabilidade, Projeto e Análise de Algoritmos, Redes de Computadores e Eletiva II. Repare: quase tudo é continuação do que você já viu — quem revisa Banco de Dados I, Estrutura de Dados e Engenharia de Software I nas férias chega na frente.</p>
+        <p class="src-note">Grade conforme o fluxograma oficial do curso: <a href="https://catolicapb.com.br/v2/wp-content/uploads/2023/11/CIENCIA-DA-COMPUTACAO_-FLUXOGRAMA-NOVO-2024.pdf" target="_blank" rel="noopener">Ciência da Computação — Católica PB (PDF)</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="trilhas">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Quatro trilhas, do raciocínio à API</h2>
+        <p>A ordem importa: primeiro pensar como o computador, depois falar a língua dele — e por fim fazer o front conversar com o back.</p>
+      </div>
+      <div class="trails">
+        <article class="trail">
+          <div class="glyph" style="background:var(--red)">if</div>
+          <h3>Lógica de Programação</h3>
+          <p>A base de tudo, sem depender de linguagem. Se você trava aqui, é aqui que a gente destrava.</p>
+          <ul><li>Variáveis e operadores</li><li>Condições e comparações</li><li>Laços de repetição</li><li>Listas e índices</li></ul>
+        </article>
+        <article class="trail">
+          <div class="glyph" style="background:var(--blue)">=&gt;</div>
+          <h3>JavaScript</h3>
+          <p>A linguagem do navegador: funções, arrays e os detalhes que pegam todo iniciante.</p>
+          <ul><li>Funções e arrow functions</li><li>Arrays: push, map</li><li>=== contra ==</li><li>Eventos e DOM</li></ul>
+        </article>
+        <article class="trail">
+          <div class="glyph" style="background:var(--yellow)">def</div>
+          <h3>Python</h3>
+          <p>Sintaxe limpa para treinar o raciocínio e o back-end: funções, listas e dicionários.</p>
+          <ul><li>def e indentação</li><li>range e laços</li><li>Dicionários</li><li>f-strings</li></ul>
+        </article>
+        <article class="trail">
+          <div class="glyph" style="background:var(--green)">&lt;/&gt;</div>
+          <h3>Web &amp; API</h3>
+          <p>Como o front conversa com o servidor: fetch, JSON, status HTTP e o famoso CORS.</p>
+          <ul><li>fetch e Promises</li><li>JSON.stringify / .json()</li><li>401, 403, 404 e amigos</li><li>React: useState</li></ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="metodo">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>O método por trás do jogo</h2>
+        <p>Quem tem dificuldade com lógica geralmente tenta escrever o código inteiro de uma vez. O jogo treina o caminho inverso, em quatro passos.</p>
+      </div>
+      <div class="method">
+        <article class="step"><span class="num">passo 1</span><h3>Entenda entrada e saída</h3><p>Antes de codar: o que entra, o que precisa sair? Metade do problema se resolve respondendo isso em português.</p></article>
+        <article class="step"><span class="num">passo 2</span><h3>Quebre em passos pequenos</h3><p>Um problema grande é vários probleminhas. Resolva um de cada vez, na ordem em que o computador executaria.</p></article>
+        <article class="step"><span class="num">passo 3</span><h3>Teste com um exemplo na mão</h3><p>Pegue números pequenos e simule o código linha a linha, como nos desafios daqui. Se funciona no papel, funciona no editor.</p></article>
+        <article class="step"><span class="num">passo 4</span><h3>Leia o erro como pista</h3><p>Mensagem de erro não é bronca, é endereço: ela diz a linha e o tipo do problema. O modo Ache o Bug treina exatamente isso.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="online" style="padding-bottom:58px">
+    <div class="wrap">
+      <div class="road">
+        <h2>Duelo online de verdade ⚔️</h2>
+        <p class="lead">Dois jogadores, a mesma pergunta ao mesmo tempo, melhor de 5 rodadas. O servidor sorteia os desafios, controla o relógio e pontua por acerto e velocidade. Precisa estar logado — o XP do duelo entra no seu perfil e no ranking.</p>
+        <div class="duel-lobby" id="duelLobby">
+          <div class="lobby-card">
+            <h3>Criar sala</h3>
+            <p>Gere um código e mande para um amigo entrar.</p>
+            <button class="btn btn-primary" type="button" id="createRoomBtn">Criar sala de duelo</button>
+            <div class="room-code-box" id="roomCodeBox" hidden>
+              <span>Seu código:</span>
+              <strong class="mono" id="roomCodeText">------</strong>
+              <button class="btn btn-ghost btn-small" type="button" id="copyCodeBtn">Copiar</button>
+              <p class="lobby-status" id="createRoomStatus" aria-live="polite">Aguardando o oponente entrar…</p>
+            </div>
+          </div>
+          <div class="lobby-card">
+            <h3>Entrar numa sala</h3>
+            <p>Digite o código que seu amigo compartilhou.</p>
+            <form class="join-row" id="joinRoomForm">
+              <input class="fill-input mono" id="joinCodeInput" type="text" maxlength="8"
+                     autocomplete="off" autocapitalize="characters" spellcheck="false"
+                     placeholder="CÓDIGO" aria-label="Código da sala">
+              <button class="btn btn-primary" type="submit">Entrar ▸</button>
+            </form>
+            <p class="lobby-status" id="joinRoomStatus" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="duel-stage" id="duelStage" hidden>
+          <div class="duel-head">
+            <div class="duel-player"><span id="duelYouName">Você</span><strong id="duelYouScore">0</strong></div>
+            <div class="duel-mid"><span id="duelRoundLabel">Rodada 1/5</span><span class="duel-timer mono" id="duelTimer">30</span></div>
+            <div class="duel-player"><span id="duelOppName">Oponente</span><strong id="duelOppScore">0</strong></div>
+          </div>
+          <p class="lobby-status" id="duelStatus" aria-live="polite"></p>
+          <div class="q-card" id="duelQCard"></div>
+          <div id="duelAnswerZone"></div>
+          <div class="feedback" id="duelFeedback" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="ranking" style="padding-bottom:58px">
+    <div class="wrap">
+      <h2>Ranking da arena 🏆</h2>
+      <p class="lead">Os jogadores com mais XP acumulado — solo e duelo somam no mesmo perfil.</p>
+      <ol class="ranking-list" id="rankingList"><li class="ranking-empty">Carregando ranking…</li></ol>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span><b>BugArena</b> — quiz e duelo de código para quem está aprendendo.</span>
+    <span class="mono">&lt;/&gt; { } =&gt; [ ] feito para destravar, um desafio por vez</span>
+  </div>
+</footer>
+
+<div class="modal-backdrop" id="authModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button class="modal-close" type="button" id="closeAuthBtn" aria-label="Fechar">✕</button>
+    <h2 id="authTitle">Entrar na BugArena</h2>
+    <div class="auth-tabs" role="tablist">
+      <button type="button" id="tabLogin" aria-selected="true">Entrar</button>
+      <button type="button" id="tabRegister" aria-selected="false">Criar conta</button>
+    </div>
+    <form id="loginForm">
+      <label>Usuário ou e-mail
+        <input name="identifier" type="text" autocomplete="username" required></label>
+      <label>Senha
+        <input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="form-error" id="loginError" aria-live="polite"></p>
+      <button class="btn btn-primary btn-block" type="submit">Entrar ▸</button>
+    </form>
+    <form id="registerForm" hidden>
+      <label>Nome de usuário
+        <input name="username" type="text" autocomplete="username" maxlength="30" required></label>
+      <label>E-mail
+        <input name="email" type="email" autocomplete="email" required></label>
+      <label>Senha (mínimo 8 caracteres)
+        <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <p class="form-error" id="registerError" aria-live="polite"></p>
+      <button class="btn btn-primary btn-block" type="submit">Criar conta e jogar ▸</button>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="profileModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <button class="modal-close" type="button" id="closeProfileBtn" aria-label="Fechar">✕</button>
+    <h2 id="profileTitle">Seu perfil</h2>
+    <div id="profileContent"><p>Carregando…</p></div>
+    <button class="btn btn-ghost btn-block" type="button" id="logoutBtn">Sair da conta</button>
+  </div>
+</div>
+
+<!-- cliente Socket.IO 4.7.5 (MIT) vendorizado: sem depender de CDN -->
+<script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/game.js') }}"></script>
+<script src="{{ url_for('static', filename='js/online.js') }}"></script>
+</body>
+</html>

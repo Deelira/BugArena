@@ -1,0 +1,155 @@
+"""API de pontuações: salvar resultado solo, perfil e ranking.
+
+O XP é calculado no servidor (pontos ÷ 10, como no jogo solo) — o cliente
+nunca manda XP pronto. Payloads são validados com limites plausíveis por
+modo para dificultar pontuação inventada.
+"""
+from flask import Blueprint, jsonify, request
+from sqlalchemy import func, or_
+
+from .auth import current_user, erro, login_required
+from .models import DuelMatch, Score, User, db
+from .questions import MAX_POINTS_PER_ROUND, SOLO_MODES, TRAILS
+
+api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def xp_from_points(points):
+    return round(points / 10)
+
+
+@api_bp.post("/scores")
+@login_required
+def save_score():
+    user = current_user()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return erro("Envie o resultado em JSON.")
+
+    mode = data.get("mode")
+    if mode not in SOLO_MODES:
+        return erro("Modo de jogo inválido.")
+    rounds = SOLO_MODES[mode]["rounds"]
+
+    client_match_id = data.get("client_match_id")
+    if not isinstance(client_match_id, str) or not 1 <= len(client_match_id) <= 64:
+        return erro("Identificador da partida inválido.")
+
+    score, correct, total = data.get("score"), data.get("correct"), data.get("total")
+    best_streak = data.get("best_streak", 0)
+    if not all(_is_int(v) for v in (score, correct, total, best_streak)):
+        return erro("Pontuação, acertos e total devem ser números inteiros.")
+    if not 1 <= total <= rounds:
+        return erro(f"Total de perguntas fora do esperado para o modo (1 a {rounds}).")
+    if not 0 <= correct <= total:
+        return erro("Acertos não podem passar do total de perguntas.")
+    if not 0 <= score <= total * MAX_POINTS_PER_ROUND:
+        return erro("Pontuação acima do máximo possível para a partida.")
+    if correct == 0 and score != 0:
+        return erro("Sem acertos, a pontuação deve ser zero.")
+    if not 0 <= best_streak <= correct:
+        return erro("Melhor sequência inválida.")
+
+    breakdown = data.get("trail_breakdown") or {}
+    if not isinstance(breakdown, dict):
+        return erro("Desempenho por trilha inválido.")
+    clean_breakdown = {}
+    sum_correct = sum_total = 0
+    for trail, stats in breakdown.items():
+        if trail not in TRAILS or not isinstance(stats, dict):
+            return erro("Desempenho por trilha inválido.")
+        c, t = stats.get("correct"), stats.get("total")
+        if not (_is_int(c) and _is_int(t)) or not 0 <= c <= t or t < 1:
+            return erro("Desempenho por trilha inválido.")
+        clean_breakdown[trail] = {"correct": c, "total": t}
+        sum_correct += c
+        sum_total += t
+    if clean_breakdown and (sum_total != total or sum_correct != correct):
+        return erro("Desempenho por trilha não bate com o resultado da partida.")
+
+    # idempotência: clique duplo / retry de rede não duplica XP
+    existing = Score.query.filter_by(user_id=user.id, client_match_id=client_match_id).first()
+    if existing:
+        return jsonify({"saved": False, "already_saved": True,
+                        "score": existing.public_dict(), "xp_total": user.xp_total})
+
+    xp_gained = xp_from_points(score)
+    record = Score(user_id=user.id, client_match_id=client_match_id, mode=mode,
+                   score=score, xp_gained=xp_gained, correct=correct, total=total,
+                   best_streak=best_streak, trail_breakdown=clean_breakdown)
+    user.xp_total += xp_gained
+    db.session.add(record)
+    db.session.commit()
+    return jsonify({"saved": True, "score": record.public_dict(),
+                    "xp_gained": xp_gained, "xp_total": user.xp_total}), 201
+
+
+def _duel_stats(user_id):
+    matches = DuelMatch.query.filter(
+        or_(DuelMatch.player1_id == user_id, DuelMatch.player2_id == user_id)).all()
+    wins = sum(1 for m in matches if m.winner_id == user_id)
+    draws = sum(1 for m in matches if m.winner_id is None)
+    return {"played": len(matches), "wins": wins, "draws": draws,
+            "losses": len(matches) - wins - draws}
+
+
+@api_bp.get("/profile")
+@login_required
+def profile():
+    user = current_user()
+    scores = Score.query.filter_by(user_id=user.id).order_by(Score.created_at.desc()).all()
+    duels = _duel_stats(user.id)
+
+    per_trail = {}
+    for record in scores:
+        for trail, stats in (record.trail_breakdown or {}).items():
+            agg = per_trail.setdefault(trail, {"trail": trail, "label": TRAILS.get(trail, trail),
+                                               "correct": 0, "total": 0})
+            agg["correct"] += stats["correct"]
+            agg["total"] += stats["total"]
+    for agg in per_trail.values():
+        agg["accuracy"] = round(100 * agg["correct"] / agg["total"]) if agg["total"] else 0
+
+    return jsonify({
+        "user": user.public_dict(include_email=True),
+        "xp_total": user.xp_total,
+        "level": user.level,
+        "matches_played": len(scores) + duels["played"],
+        "solo_matches": len(scores),
+        "best_score": max((s.score for s in scores), default=0),
+        "duels": duels,
+        "per_trail": sorted(per_trail.values(), key=lambda a: a["trail"]),
+        "recent_scores": [s.public_dict() for s in scores[:10]],
+    })
+
+
+@api_bp.get("/ranking")
+def ranking():
+    try:
+        limit = int(request.args.get("limit", 10))
+    except ValueError:
+        return erro("Limite do ranking inválido.")
+    limit = max(1, min(limit, 50))
+
+    solo_counts = (db.session.query(Score.user_id, func.count(Score.id).label("n"))
+                   .group_by(Score.user_id).subquery())
+    rows = (db.session.query(User, func.coalesce(solo_counts.c.n, 0))
+            .outerjoin(solo_counts, solo_counts.c.user_id == User.id)
+            .order_by(User.xp_total.desc(), User.username_lower.asc())
+            .limit(limit).all())
+    players = []
+    for position, (user, solo_matches) in enumerate(rows, start=1):
+        duels = _duel_stats(user.id)
+        players.append({
+            "position": position,
+            "username": user.username,
+            "xp_total": user.xp_total,
+            "level": user.level,
+            "matches_played": solo_matches + duels["played"],
+            "duel_wins": duels["wins"],
+        })
+    return jsonify({"ranking": players})

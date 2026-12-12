@@ -1,0 +1,458 @@
+"""Duelos online em tempo real (Socket.IO).
+
+Regras implementadas aqui, sempre com o servidor no comando:
+- só usuário logado conecta; sala com código curto compartilhável;
+- 2 jogadores respondem à MESMA pergunta ao mesmo tempo, melhor de 5 rodadas;
+- o servidor sorteia as perguntas, controla o relógio, confere as respostas
+  e pontua por acerto + velocidade (500 + até 500 pelo tempo restante);
+- a resposta certa e a explicação só são reveladas no fim da rodada;
+- desconexão avisa o oponente e abre uma janela de reconexão; se o jogador
+  não voltar, o duelo termina por WO;
+- o resultado é salvo uma única vez (histórico + XP dos dois).
+
+As salas vivem em memória: por isso o deploy usa 1 worker (ver render.yaml).
+"""
+import random
+import secrets
+import string
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from flask import request, session
+from flask_socketio import join_room
+
+from .api import xp_from_points
+from .models import DuelMatch, User, db
+from .questions import check_answer, correct_answer_payload, public_question, sample_duel_questions
+
+CODE_ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in "ILO01")
+
+
+@dataclass
+class Player:
+    user_id: int
+    username: str
+    sid: str = None
+    connected: bool = True
+    points: int = 0
+    disconnect_token: int = 0  # invalida o timer de WO ao reconectar
+
+
+@dataclass
+class Room:
+    code: str
+    players: dict = field(default_factory=dict)  # user_id -> Player (ordem de entrada)
+    status: str = "waiting"  # waiting | playing | revealing | finished
+    questions: list = field(default_factory=list)
+    round_index: int = 0
+    answers: dict = field(default_factory=dict)  # user_id -> {answer, correct, points}
+    presented_opts: list = None
+    round_started_at: float = 0.0
+    round_deadline: float = 0.0
+    round_token: int = 0  # invalida timers de rodadas antigas
+    saved: bool = False
+
+    @property
+    def current_question(self):
+        if 0 <= self.round_index < len(self.questions):
+            return self.questions[self.round_index]
+        return None
+
+    def opponent_of(self, user_id):
+        for player in self.players.values():
+            if player.user_id != user_id:
+                return player
+        return None
+
+    def players_payload(self):
+        return [{"id": p.user_id, "username": p.username, "points": p.points,
+                 "connected": p.connected} for p in self.players.values()]
+
+
+class DuelManager:
+    def __init__(self, socketio, app):
+        self.socketio = socketio
+        self.app = app
+        self.rooms = {}       # código -> Room
+        self.user_room = {}   # user_id -> código (no máximo 1 duelo ativo)
+        self.lock = threading.RLock()
+        cfg = app.config
+        self.rounds = cfg["DUEL_ROUNDS"]
+        self.round_seconds = cfg["DUEL_ROUND_SECONDS"]
+        self.reveal_seconds = cfg["DUEL_REVEAL_SECONDS"]
+        self.reconnect_seconds = cfg["DUEL_RECONNECT_SECONDS"]
+        # ponto de extensão para testes determinísticos (produção: None)
+        self.question_provider = cfg.get("DUEL_QUESTION_PROVIDER")
+
+    # ---------- utilidades ----------
+    def _emit_room(self, room, event, payload):
+        self.socketio.emit(event, payload, room=room.code)
+
+    def _emit_sid(self, sid, event, payload):
+        if sid:
+            self.socketio.emit(event, payload, to=sid)
+
+    def _error(self, sid, message):
+        self._emit_sid(sid, "duel:error", {"message": message})
+
+    def _new_code(self):
+        while True:
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+            if code not in self.rooms:
+                return code
+
+    def _room_of(self, user_id):
+        code = self.user_room.get(user_id)
+        return self.rooms.get(code) if code else None
+
+    def _cleanup(self, room):
+        self.rooms.pop(room.code, None)
+        for user_id in room.players:
+            if self.user_room.get(user_id) == room.code:
+                del self.user_room[user_id]
+
+    # ---------- entrada / saída ----------
+    def create_room(self, user, sid):
+        with self.lock:
+            if self._room_of(user.id):
+                return self._error(sid, "Você já está em um duelo. Termine ele antes de criar outra sala.")
+            room = Room(code=self._new_code())
+            room.players[user.id] = Player(user_id=user.id, username=user.username, sid=sid)
+            self.rooms[room.code] = room
+            self.user_room[user.id] = room.code
+            join_room(room.code, sid=sid)
+            self._emit_sid(sid, "duel:created", {"code": room.code,
+                                                  "players": room.players_payload()})
+
+    def join_room_by_code(self, user, sid, raw_code):
+        code = str(raw_code or "").strip().upper()
+        with self.lock:
+            room = self.rooms.get(code)
+            if room is None or room.status == "finished":
+                return self._error(sid, "Sala não encontrada. Confira o código e tente de novo.")
+            if user.id in room.players:
+                if len(room.players) == 1:
+                    return self._error(sid, "Você não pode duelar contra si mesmo. Compartilhe o código com um amigo!")
+                return self._rejoin(room, user, sid)
+            if len(room.players) >= 2 or room.status != "waiting":
+                return self._error(sid, "Essa sala já está cheia (duelo é 1 contra 1).")
+            if self._room_of(user.id):
+                return self._error(sid, "Você já está em outro duelo. Termine ele antes de entrar em outra sala.")
+            room.players[user.id] = Player(user_id=user.id, username=user.username, sid=sid)
+            self.user_room[user.id] = room.code
+            join_room(room.code, sid=sid)
+            self._start_duel(room)
+
+    def _rejoin(self, room, user, sid):
+        player = room.players[user.id]
+        player.sid = sid
+        player.connected = True
+        player.disconnect_token += 1  # cancela o WO pendente
+        join_room(room.code, sid=sid)
+        self._emit_sid(sid, "duel:state", self._snapshot(room, user.id))
+        opponent = room.opponent_of(user.id)
+        if opponent and opponent.connected:
+            self._emit_sid(opponent.sid, "duel:opponent_reconnected",
+                           {"username": player.username})
+
+    def handle_connect(self, user, sid):
+        """Reconecta automaticamente quem caiu no meio de um duelo."""
+        with self.lock:
+            room = self._room_of(user.id)
+            if room and room.status != "finished":
+                self._rejoin(room, user, sid)
+
+    def rejoin_by_code(self, user, sid, raw_code):
+        code = str(raw_code or "").strip().upper()
+        with self.lock:
+            room = self.rooms.get(code)
+            if room is None or user.id not in room.players:
+                return self._error(sid, "Você não é jogador dessa sala (ou ela já acabou).")
+            self._rejoin(room, user, sid)
+
+    def handle_disconnect(self, sid):
+        with self.lock:
+            for room in list(self.rooms.values()):
+                for player in room.players.values():
+                    if player.sid == sid and player.connected:
+                        player.connected = False
+                        player.disconnect_token += 1
+                        token = player.disconnect_token
+                        opponent = room.opponent_of(player.user_id)
+                        if opponent and opponent.connected and room.status != "waiting":
+                            self._emit_sid(opponent.sid, "duel:opponent_disconnected", {
+                                "username": player.username,
+                                "reconnect_seconds": self.reconnect_seconds,
+                            })
+                        self.socketio.start_background_task(
+                            self._wo_watchdog, room.code, player.user_id, token)
+                        return
+
+    def _wo_watchdog(self, code, user_id, token):
+        self.socketio.sleep(self.reconnect_seconds)
+        with self.lock:
+            room = self.rooms.get(code)
+            if room is None or room.status == "finished":
+                return
+            player = room.players.get(user_id)
+            if player is None or player.connected or player.disconnect_token != token:
+                return  # reconectou a tempo
+            if room.status == "waiting":
+                self._cleanup(room)  # criador sumiu antes do duelo começar
+                return
+            opponent = room.opponent_of(user_id)
+            if opponent and opponent.connected:
+                self._finish(room, wo=True, winner_id=opponent.user_id)
+            elif opponent and not opponent.connected:
+                # os dois sumiram: encerra como empate por WO, sem travar a sala
+                self._finish(room, wo=True, winner_id=None)
+
+    def leave(self, user, sid):
+        """Desistir: cancela sala em espera ou entrega o duelo (WO imediato)."""
+        with self.lock:
+            room = self._room_of(user.id)
+            if room is None:
+                return self._error(sid, "Você não está em nenhum duelo.")
+            if room.status == "waiting":
+                self._cleanup(room)
+                self._emit_sid(sid, "duel:left", {"code": room.code})
+                return
+            opponent = room.opponent_of(user.id)
+            self._finish(room, wo=True, winner_id=opponent.user_id if opponent else None)
+
+    # ---------- fluxo das rodadas ----------
+    def _start_duel(self, room):
+        if self.question_provider:
+            room.questions = list(self.question_provider(self.rounds))
+        else:
+            room.questions = sample_duel_questions(self.rounds)
+        room.round_index = 0
+        self._emit_room(room, "duel:starting", {
+            "code": room.code,
+            "players": room.players_payload(),
+            "total_rounds": self.rounds,
+            "round_seconds": self.round_seconds,
+        })
+        self._start_round(room)
+
+    def _start_round(self, room):
+        question = room.current_question
+        room.status = "playing"
+        room.answers = {}
+        room.presented_opts = None
+        if question["type"] == "mc":
+            room.presented_opts = list(question["opts"])
+            random.shuffle(room.presented_opts)
+        room.round_started_at = time.monotonic()
+        room.round_deadline = room.round_started_at + self.round_seconds
+        room.round_token += 1
+        token = room.round_token
+        self._emit_room(room, "duel:question", {
+            "code": room.code,
+            "round": room.round_index + 1,
+            "total_rounds": self.rounds,
+            "time_seconds": self.round_seconds,
+            "question": public_question(question, room.presented_opts),
+            "players": room.players_payload(),
+        })
+        self.socketio.start_background_task(self._round_watchdog, room.code, token)
+
+    def _round_watchdog(self, code, token):
+        self.socketio.sleep(self.round_seconds)
+        with self.lock:
+            room = self.rooms.get(code)
+            if room and room.status == "playing" and room.round_token == token:
+                self._resolve_round(room)  # quem não respondeu fica com 0 na rodada
+
+    def answer(self, user, sid, data):
+        data = data if isinstance(data, dict) else {}
+        with self.lock:
+            room = self._room_of(user.id)
+            if room is None or room.status != "playing":
+                return self._error(sid, "Nenhuma rodada ativa para responder.")
+            player = room.players[user.id]
+            if player.sid != sid:
+                return self._error(sid, "Sessão desatualizada. Recarregue a página.")
+            if data.get("round") != room.round_index + 1:
+                return self._error(sid, "Essa pergunta já passou.")
+            if user.id in room.answers:
+                return self._error(sid, "Você já respondeu esta rodada.")
+            answer = data.get("answer")
+            if isinstance(answer, str) and len(answer) > 200:
+                return self._error(sid, "Resposta longa demais.")
+            question = room.current_question
+            if question["type"] in ("mc", "bug"):
+                limit = len(room.presented_opts or question.get("opts") or question["lines"])
+                if not isinstance(answer, int) or isinstance(answer, bool) or not 0 <= answer < limit:
+                    return self._error(sid, "Alternativa inválida.")
+            elif not isinstance(answer, str):
+                return self._error(sid, "Digite sua resposta.")
+
+            correct = check_answer(question, answer, room.presented_opts)
+            remaining = max(0.0, room.round_deadline - time.monotonic())
+            points = 500 + round(500 * remaining / self.round_seconds) if correct else 0
+            room.answers[user.id] = {"answer": answer, "correct": correct, "points": points}
+            player.points += points
+            # confirma recebimento SEM revelar se acertou (só no fim da rodada)
+            self._emit_sid(sid, "duel:answer_ack", {"round": room.round_index + 1})
+            opponent = room.opponent_of(user.id)
+            if opponent and opponent.connected:
+                self._emit_sid(opponent.sid, "duel:opponent_answered",
+                               {"round": room.round_index + 1})
+            if len(room.answers) >= len(room.players):
+                self._resolve_round(room)
+
+    def _resolve_round(self, room):
+        room.status = "revealing"
+        room.round_token += 1
+        token = room.round_token
+        question = room.current_question
+        results = {}
+        for player in room.players.values():
+            given = room.answers.get(player.user_id)
+            results[str(player.user_id)] = {
+                "username": player.username,
+                "answered": given is not None,
+                "correct": bool(given and given["correct"]),
+                "points": given["points"] if given else 0,
+                "total_points": player.points,
+            }
+        self._emit_room(room, "duel:round_result", {
+            "code": room.code,
+            "round": room.round_index + 1,
+            "total_rounds": self.rounds,
+            "correct_answer": correct_answer_payload(question, room.presented_opts),
+            "results": results,
+            "players": room.players_payload(),
+        })
+        self.socketio.start_background_task(self._next_round_watchdog, room.code, token)
+
+    def _next_round_watchdog(self, code, token):
+        self.socketio.sleep(self.reveal_seconds)
+        with self.lock:
+            room = self.rooms.get(code)
+            if room is None or room.status != "revealing" or room.round_token != token:
+                return
+            if room.round_index + 1 < self.rounds:
+                room.round_index += 1
+                self._start_round(room)
+            else:
+                self._finish(room, wo=False)
+
+    def _finish(self, room, wo, winner_id="by_points"):
+        if room.status == "finished" or room.saved:
+            return
+        room.status = "finished"
+        room.round_token += 1
+        players = list(room.players.values())
+        if winner_id == "by_points":
+            if len(players) == 2 and players[0].points != players[1].points:
+                winner_id = max(players, key=lambda p: p.points).user_id
+            else:
+                winner_id = None
+        rounds_played = room.round_index + (1 if room.answers else 0) if not wo else room.round_index
+        xp_by_user = {p.user_id: xp_from_points(p.points) for p in players}
+        self._save_result(room, players, winner_id, wo, rounds_played, xp_by_user)
+        winner = next((p for p in players if p.user_id == winner_id), None)
+        self._emit_room(room, "duel:finished", {
+            "code": room.code,
+            "wo": wo,
+            "draw": winner_id is None,
+            "winner": {"id": winner.user_id, "username": winner.username} if winner else None,
+            "players": room.players_payload(),
+            "xp_gained": {str(uid): xp for uid, xp in xp_by_user.items()},
+        })
+        self._cleanup(room)
+
+    def _save_result(self, room, players, winner_id, wo, rounds_played, xp_by_user):
+        """Grava histórico + XP dos dois, uma única vez."""
+        if room.saved or len(players) != 2:
+            return
+        room.saved = True
+        with self.app.app_context():
+            match = DuelMatch(
+                room_code=room.code,
+                player1_id=players[0].user_id, player2_id=players[1].user_id,
+                points1=players[0].points, points2=players[1].points,
+                xp1=xp_by_user[players[0].user_id], xp2=xp_by_user[players[1].user_id],
+                winner_id=winner_id, wo=wo, rounds_played=rounds_played,
+                finished_at=datetime.now(timezone.utc),
+            )
+            db.session.add(match)
+            for player in players:
+                user = db.session.get(User, player.user_id)
+                if user:
+                    user.xp_total += xp_by_user[player.user_id]
+            db.session.commit()
+
+    def _snapshot(self, room, user_id):
+        question = room.current_question
+        data = {
+            "code": room.code,
+            "status": room.status,
+            "round": room.round_index + 1,
+            "total_rounds": self.rounds,
+            "players": room.players_payload(),
+            "you_id": user_id,
+            "you_answered": user_id in room.answers,
+            "opponent_answered": any(uid != user_id for uid in room.answers),
+        }
+        if room.status == "playing" and question:
+            data["question"] = public_question(question, room.presented_opts)
+            data["time_remaining"] = max(0.0, room.round_deadline - time.monotonic())
+            data["time_seconds"] = self.round_seconds
+        return data
+
+
+def register_socket_handlers(socketio, app):
+    manager = DuelManager(socketio, app)
+    app.extensions["duel_manager"] = manager
+
+    def logged_user():
+        user_id = session.get("user_id")
+        return db.session.get(User, user_id) if user_id else None
+
+    @socketio.on("connect")
+    def on_connect():
+        user = logged_user()
+        if user is None:
+            return False  # duelo online exige login
+        manager.handle_connect(user, request.sid)
+
+    @socketio.on("disconnect")
+    def on_disconnect():
+        manager.handle_disconnect(request.sid)
+
+    @socketio.on("duel:create")
+    def on_create():
+        user = logged_user()
+        if user:
+            manager.create_room(user, request.sid)
+
+    @socketio.on("duel:join")
+    def on_join(data=None):
+        user = logged_user()
+        if user:
+            manager.join_room_by_code(user, request.sid, (data or {}).get("code"))
+
+    @socketio.on("duel:rejoin")
+    def on_rejoin(data=None):
+        user = logged_user()
+        if user:
+            manager.rejoin_by_code(user, request.sid, (data or {}).get("code"))
+
+    @socketio.on("duel:answer")
+    def on_answer(data=None):
+        user = logged_user()
+        if user:
+            manager.answer(user, request.sid, data)
+
+    @socketio.on("duel:leave")
+    def on_leave():
+        user = logged_user()
+        if user:
+            manager.leave(user, request.sid)
+
+    return manager
