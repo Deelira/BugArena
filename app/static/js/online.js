@@ -17,6 +17,7 @@
     answered: false, finished: false, players: [], hostId: null,
     pendingLobby: null, myAnswer: null };
   var duelCategories = null;
+  var pendingInviteCode = null;  // código vindo do link de convite (?sala=)
 
   function sfx(name) { if (window.BugArenaSfx) window.BugArenaSfx(name); }
   function opponentOf(players) {
@@ -92,6 +93,11 @@
     renderAuth();
     closeAuth();
     loadRanking();
+    if (pendingInviteCode) {
+      var code = pendingInviteCode;
+      pendingInviteCode = null;
+      joinRoomByCode(code);  // entrou pelo link: cai direto na sala
+    }
   }
 
   $("tabLogin").addEventListener("click", function () { selectTab("login"); });
@@ -607,8 +613,10 @@
       $("joinRoomStatus").textContent = "Não consegui conectar. Você está logado?";
     });
     s.on("duel:error", function (data) {
-      $("joinRoomStatus").textContent = data.message;
+      $("joinRoomStatus").textContent = "⚠️ " + data.message
+        + " Confira o código ou crie uma sala nova aqui no lobby.";
       duelStatus(data.message);
+      pendingInviteCode = null;
     });
     function showLobby(data) {
       duel.code = data.code;
@@ -809,8 +817,29 @@
     if (!s) return;
     var code = $("joinCodeInput").value.trim().toUpperCase();
     if (!code) { $("joinRoomStatus").textContent = "Digite o código da sala."; return; }
+    joinRoomByCode(code);
+  });
+  function joinRoomByCode(code) {
+    var s = ensureSocket();
+    if (!s) return;
+    $("joinCodeInput").value = code;
     $("joinRoomStatus").textContent = "Entrando na sala " + code + "…";
-    s.emit("duel:join", { code: code });
+    document.getElementById("online").scrollIntoView({ behavior: "smooth" });
+    if (s.connected) s.emit("duel:join", { code: code });
+    else s.once("connect", function () { s.emit("duel:join", { code: code }); });
+  }
+  function inviteLink(code) {
+    return window.location.origin + window.location.pathname
+      + "?sala=" + encodeURIComponent(code);
+  }
+  $("copyInviteBtn").addEventListener("click", function () {
+    var link = inviteLink($("roomCodeText").textContent.trim());
+    function done() {
+      $("createRoomStatus").textContent =
+        "Link de convite copiado! Quem abrir cria a conta (se precisar) e entra direto na sala: " + link;
+    }
+    if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, done);
+    else done();
   });
   $("copyCodeBtn").addEventListener("click", function () {
     var code = $("roomCodeText").textContent;
@@ -833,15 +862,35 @@
 
   /* ---------- início ---------- */
   window.BugArenaOnline = { saveSoloResult: saveSoloResult };
+  var inviteParam = new URLSearchParams(window.location.search).get("sala");
+  if (inviteParam) {
+    pendingInviteCode = inviteParam.trim().toUpperCase().slice(0, 8);
+    // limpa a URL para recarregar não tentar entrar de novo
+    history.replaceState(null, "", window.location.pathname);
+  }
   api("/api/auth/me").then(function (data) {
     currentUser = data.user;
     renderAuth();
     loadRanking();
     loadPublicFeedback();
-    if (currentUser) ensureSocket();  // reconecta em duelo pendente, se houver
+    if (currentUser) {
+      ensureSocket();  // reconecta em duelo pendente, se houver
+      if (pendingInviteCode) {
+        var code = pendingInviteCode;
+        pendingInviteCode = null;
+        joinRoomByCode(code);  // já logado: entra direto na sala
+      }
+    } else if (pendingInviteCode) {
+      // sem login: cadastro direto; ao criar a conta, entra na sala sozinho
+      $("joinCodeInput").value = pendingInviteCode;
+      $("joinRoomStatus").textContent = "Você foi convidado para a sala "
+        + pendingInviteCode + "! Crie sua conta (ou entre) e você cai direto nela.";
+      openAuth("register");
+    }
   }).catch(function () {
     renderAuth();
     loadRanking();
     loadPublicFeedback();
+    if (pendingInviteCode) openAuth("register");
   });
 })();
