@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>BugArena — Super Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261213-admin1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261213-admin1') }}">
+<style>
+.admin-wrap{max-width:1080px;margin:0 auto;padding:22px 16px 60px}
+.admin-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.admin-head h1{font-size:clamp(1.6rem,5vw,2.3rem)}
+.admin-head .who{font-weight:800;color:var(--muted)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:20px 0}
+.stat{background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:16px;text-align:center}
+.stat b{display:block;font-family:"Baloo 2",sans-serif;font-size:1.9rem;line-height:1.1;color:var(--violet-text)}
+.stat span{font-size:.82rem;font-weight:800;color:var(--muted)}
+.panel{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:20px;margin-top:18px}
+.panel h2{font-size:1.35rem;margin-bottom:12px}
+.search-row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.search-row input{flex:1;min-width:200px;padding:13px 15px;border-radius:13px;border:2px solid var(--line);
+  background:var(--bg);color:var(--ink);font:inherit;font-weight:700}
+.user-card{border:2px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:10px}
+.user-card .top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.user-card .name{font-family:"Baloo 2",sans-serif;font-size:1.15rem;overflow-wrap:anywhere}
+.badge{font-size:.72rem;font-weight:900;border-radius:999px;padding:3px 10px;background:var(--violet);color:#fff}
+.badge.off{background:#be123c}
+.badge.soft{background:var(--bg);color:var(--muted);border:2px solid var(--line)}
+.user-meta{color:var(--muted);font-weight:700;font-size:.92rem;margin-top:6px;overflow-wrap:anywhere}
+.user-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn-danger{background:#be123c;color:#fff;box-shadow:0 4px 0 #881337}
+/* no painel (fundo claro/escuro do tema) o ghost precisa de contraste próprio */
+.user-actions .btn-ghost{background:var(--bg);color:var(--ink);
+  border:2px solid var(--line);box-shadow:0 4px 0 var(--line)}
+.user-actions .btn-ghost:hover{background:var(--line)}
+.detail{margin-top:14px;border-top:2px dashed var(--line);padding-top:12px}
+.detail ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.detail li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:700;
+  background:var(--bg);border-radius:11px;padding:9px 12px;font-size:.93rem}
+.feedback-card{border:2px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:10px}
+.feedback-card.hidden-fb{opacity:.55}
+.stars{color:#b45309;letter-spacing:2px}
+.empty{color:var(--muted);font-weight:800;padding:10px 0}
+.status-line{font-weight:900;color:var(--violet-text);min-height:1.3em;margin-top:10px}
+@media(max-width:520px){.user-actions .btn{flex:1 1 46%}}
+</style>
+</head>
+<body>
+<div class="admin-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>🛠️ Super Admin</h1>
+      <p class="who">Logado como {{ admin_username }} · contas, partidas e feedbacks da BugArena</p>
+    </div>
+    <a class="btn btn-primary" href="/" style="text-decoration:none">← Voltar ao jogo</a>
+  </div>
+
+  <div class="stat-grid" id="statGrid"><p class="empty">Carregando visão geral…</p></div>
+
+  <section class="panel" aria-labelledby="usersTitle">
+    <h2 id="usersTitle">👥 Contas cadastradas</h2>
+    <div class="search-row">
+      <input id="searchInput" type="search" placeholder="Buscar por nome de usuário ou e-mail…"
+             aria-label="Buscar conta">
+      <button class="btn btn-primary" type="button" id="searchBtn">Buscar</button>
+    </div>
+    <div id="userList"><p class="empty">Carregando contas…</p></div>
+    <p class="status-line" id="userStatus" aria-live="polite"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="feedbackTitle">
+    <h2 id="feedbackTitle">⭐ Feedbacks dos jogadores</h2>
+    <p class="who" id="feedbackSummary"></p>
+    <div id="feedbackList"><p class="empty">Carregando feedbacks…</p></div>
+    <p class="status-line" id="feedbackStatus" aria-live="polite"></p>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var csrfToken = "";
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function fmtDate(iso) {
+    if (!iso) return "—";
+    var d = new Date(iso);
+    return d.toLocaleDateString("pt-BR") + " " +
+      d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+  function stars(n) { return "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n); }
+
+  function api(path, options) {
+    options = options || {};
+    var init = { method: options.method || "GET", headers: {} };
+    if (init.method === "POST") {
+      init.headers["Content-Type"] = "application/json";
+      init.headers["X-CSRF-Token"] = csrfToken;
+      init.body = JSON.stringify(options.body || {});
+    }
+    return fetch(path, init).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (data) {
+        if (data.csrf_token) csrfToken = data.csrf_token;
+        if (!resp.ok) throw new Error(data.erro || "Algo deu errado.");
+        return data;
+      });
+    });
+  }
+
+  function loadOverview() {
+    return api("/api/admin/overview").then(function (o) {
+      var cards = [
+        [o.total_users, "contas cadastradas"],
+        [o.users_who_played, "já jogaram"],
+        [o.solo_matches, "partidas solo"],
+        [o.duel_matches, "duelos online"],
+        [o.feedback_count, "feedbacks"],
+        [o.feedback_average == null ? "—" : o.feedback_average.toFixed(1) + " ★", "nota média"],
+        [o.inactive_users, "contas desativadas"]
+      ];
+      $("statGrid").innerHTML = cards.map(function (c) {
+        return '<div class="stat"><b>' + esc(c[0]) + "</b><span>" + esc(c[1]) + "</span></div>";
+      }).join("");
+    });
+  }
+
+  function userCard(u) {
+    var badges = "";
+    if (u.is_admin) badges += '<span class="badge">ADMIN</span>';
+    if (!u.is_active) badges += '<span class="badge off">DESATIVADA</span>';
+    badges += '<span class="badge soft">Nv. ' + u.level + " · " + u.xp_total + " XP</span>";
+    return '<article class="user-card" data-user="' + u.id + '">'
+      + '<div class="top"><span class="name">' + esc(u.username) + "</span>" + badges + "</div>"
+      + '<p class="user-meta">' + esc(u.email)
+      + "<br>Cadastro: " + fmtDate(u.created_at)
+      + " · Último acesso: " + fmtDate(u.last_seen_at)
+      + "<br>Partidas: " + u.matches_played + " (" + u.solo_matches + " solo · "
+      + u.duel_matches + " duelos: " + u.duel_wins + "V " + u.duel_losses + "D "
+      + u.duel_draws + "E) · Última partida: " + fmtDate(u.last_match_at) + "</p>"
+      + '<div class="user-actions">'
+      + '<button class="btn btn-ghost btn-small" type="button" data-act="detail">Ver histórico</button>'
+      + '<button class="btn btn-ghost btn-small" type="button" data-act="admin">'
+      + (u.is_admin ? "Tirar admin" : "Tornar admin") + "</button>"
+      + '<button class="btn btn-ghost btn-small" type="button" data-act="active">'
+      + (u.is_active ? "Desativar conta" : "Reativar conta") + "</button>"
+      + '<button class="btn btn-ghost btn-small" type="button" data-act="reset">Resetar XP/stats</button>'
+      + '<button class="btn btn-danger btn-small" type="button" data-act="delete">Excluir conta</button>'
+      + "</div>"
+      + '<div class="detail" hidden></div>'
+      + "</article>";
+  }
+
+  function loadUsers() {
+    var q = $("searchInput").value.trim();
+    return api("/api/admin/users" + (q ? "?q=" + encodeURIComponent(q) : ""))
+      .then(function (data) {
+        $("userList").innerHTML = data.users.length
+          ? data.users.map(userCard).join("")
+          : '<p class="empty">Nenhuma conta encontrada.</p>';
+      })
+      .catch(function (err) { $("userStatus").textContent = err.message; });
+  }
+
+  function showDetail(card, userId) {
+    var box = card.querySelector(".detail");
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = "<p class='empty'>Carregando histórico…</p>";
+    api("/api/admin/users/" + userId).then(function (data) {
+      var hist = data.history.map(function (h) {
+        return "<li><span>" + (h.kind === "duel" ? "⚔️ " : "🎮 ") + esc(h.mode)
+          + " · " + esc(h.detail) + "</span><span>"
+          + (h.position ? h.position + "º lugar · " : "")
+          + h.points + " pts · +" + h.xp_gained + " XP<br>"
+          + fmtDate(h.created_at) + "</span></li>";
+      }).join("");
+      var fbs = data.feedbacks.map(function (f) {
+        return "<li><span><span class='stars'>" + stars(f.rating) + "</span> "
+          + esc(f.comment || "(sem comentário)") + "</span><span>"
+          + fmtDate(f.created_at) + "</span></li>";
+      }).join("");
+      box.innerHTML = "<h3>Histórico de partidas</h3>"
+        + (hist ? "<ul>" + hist + "</ul>" : "<p class='empty'>Ainda não jogou.</p>")
+        + "<h3>Feedbacks dessa conta</h3>"
+        + (fbs ? "<ul>" + fbs + "</ul>" : "<p class='empty'>Nenhum feedback.</p>");
+    }).catch(function (err) { box.innerHTML = "<p class='empty'>" + esc(err.message) + "</p>"; });
+  }
+
+  $("userList").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    var card = btn.closest("[data-user]");
+    var id = card.dataset.user;
+    var name = card.querySelector(".name").textContent;
+    var act = btn.dataset.act;
+    function done(msg) {
+      $("userStatus").textContent = msg;
+      loadOverview(); loadUsers();
+    }
+    function fail(err) { $("userStatus").textContent = err.message; }
+    if (act === "detail") { showDetail(card, id); return; }
+    if (act === "admin") {
+      var makeAdmin = btn.textContent.indexOf("Tornar") === 0;
+      if (!confirm((makeAdmin ? "Tornar " : "Tirar o admin de ") + name + "?")) return;
+      api("/api/admin/users/" + id + "/admin",
+        { method: "POST", body: { is_admin: makeAdmin } })
+        .then(function () { done("✓ " + name + (makeAdmin ? " agora é admin." : " não é mais admin.")); })
+        .catch(fail);
+    } else if (act === "active") {
+      var activate = btn.textContent.indexOf("Reativar") === 0;
+      if (!confirm((activate ? "Reativar" : "Desativar") + " a conta " + name + "?"
+        + (activate ? "" : " Ela não vai conseguir logar."))) return;
+      api("/api/admin/users/" + id + "/active",
+        { method: "POST", body: { is_active: activate } })
+        .then(function () { done("✓ Conta " + name + (activate ? " reativada." : " desativada.")); })
+        .catch(fail);
+    } else if (act === "reset") {
+      if (!confirm("Resetar XP e estatísticas de " + name + "? O histórico solo e as participações em duelos dela serão apagados.")) return;
+      api("/api/admin/users/" + id + "/reset-stats", { method: "POST" })
+        .then(function () { done("✓ Estatísticas de " + name + " resetadas."); })
+        .catch(fail);
+    } else if (act === "delete") {
+      if (!confirm("Excluir a conta " + name + " para sempre? Isso apaga partidas e feedbacks dela.")) return;
+      if (!confirm("Tem certeza mesmo? Não dá para desfazer.")) return;
+      api("/api/admin/users/" + id + "/delete", { method: "POST" })
+        .then(function () { done("✓ Conta " + name + " excluída."); })
+        .catch(fail);
+    }
+  });
+
+  function loadFeedbacks() {
+    return api("/api/admin/feedbacks").then(function (data) {
+      $("feedbackSummary").textContent = data.count
+        ? data.count + " avaliações · nota média " + data.average.toFixed(1) + " de 5"
+        : "Nenhuma avaliação ainda — o convite aparece no fim de cada partida.";
+      $("feedbackList").innerHTML = data.feedbacks.length
+        ? data.feedbacks.map(function (f) {
+            return '<article class="feedback-card' + (f.is_hidden ? " hidden-fb" : "")
+              + '" data-feedback="' + f.id + '">'
+              + '<div class="top"><span class="stars">' + stars(f.rating) + "</span> "
+              + "<b>" + esc(f.username) + "</b> "
+              + '<span class="badge soft">' + (f.context === "duel" ? "duelo" : "solo") + "</span>"
+              + (f.is_hidden ? ' <span class="badge off">OCULTO</span>' : "")
+              + "</div>"
+              + '<p class="user-meta">' + esc(f.comment || "(sem comentário)")
+              + "<br>" + esc(f.email || "") + " · " + fmtDate(f.created_at) + "</p>"
+              + '<div class="user-actions">'
+              + '<button class="btn btn-ghost btn-small" type="button" data-fact="hide">'
+              + (f.is_hidden ? "Mostrar na página" : "Ocultar da página") + "</button>"
+              + '<button class="btn btn-danger btn-small" type="button" data-fact="delete">Excluir feedback</button>'
+              + "</div></article>";
+          }).join("")
+        : '<p class="empty">Nenhum feedback ainda.</p>';
+    }).catch(function (err) { $("feedbackStatus").textContent = err.message; });
+  }
+
+  $("feedbackList").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-fact]");
+    if (!btn) return;
+    var card = btn.closest("[data-feedback]");
+    var id = card.dataset.feedback;
+    if (btn.dataset.fact === "hide") {
+      var hide = btn.textContent.indexOf("Ocultar") === 0;
+      api("/api/admin/feedbacks/" + id + "/hide",
+        { method: "POST", body: { is_hidden: hide } })
+        .then(function () {
+          $("feedbackStatus").textContent = hide
+            ? "✓ Comentário ocultado da página pública."
+            : "✓ Comentário visível de novo.";
+          loadFeedbacks();
+        })
+        .catch(function (err) { $("feedbackStatus").textContent = err.message; });
+    } else {
+      if (!confirm("Excluir este feedback para sempre?")) return;
+      api("/api/admin/feedbacks/" + id + "/delete", { method: "POST" })
+        .then(function () {
+          $("feedbackStatus").textContent = "✓ Feedback excluído.";
+          loadOverview(); loadFeedbacks();
+        })
+        .catch(function (err) { $("feedbackStatus").textContent = err.message; });
+    }
+  });
+
+  $("searchBtn").addEventListener("click", loadUsers);
+  $("searchInput").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") loadUsers();
+  });
+
+  api("/api/auth/me").then(function () {
+    loadOverview(); loadUsers(); loadFeedbacks();
+  });
+})();
+</script>
+</body>
+</html>

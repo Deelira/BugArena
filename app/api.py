@@ -8,8 +8,9 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import func, or_
 
 from .auth import current_user, erro, login_required
-from .models import DuelMatch, DuelParticipant, Score, User, db
-from .questions import MAX_POINTS_PER_ROUND, SOLO_MODES, TRAILS
+from .models import DuelMatch, DuelParticipant, Feedback, Score, User, db
+from .questions import (MAX_POINTS_PER_ROUND, SOLO_MODES, TRAILS,
+                        category_options)
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -152,6 +153,7 @@ def ranking():
                    .group_by(Score.user_id).subquery())
     rows = (db.session.query(User, func.coalesce(solo_counts.c.n, 0))
             .outerjoin(solo_counts, solo_counts.c.user_id == User.id)
+            .filter(User.is_active.is_(True))
             .order_by(User.xp_total.desc(), User.username_lower.asc())
             .limit(limit).all())
     players = []
@@ -166,3 +168,93 @@ def ranking():
             "duel_wins": duels["wins"],
         })
     return jsonify({"ranking": players})
+
+
+@api_bp.get("/duel/categories")
+def duel_categories():
+    """Categorias que o anfitrião pode escolher, com a quantidade de
+    perguntas de cada uma (para avisar quando pedir mais que o disponível)."""
+    return jsonify({"categories": category_options(),
+                    "round_options": [5, 10, 15, 20]})
+
+
+# ---------- feedback dos jogadores (fim da partida) ----------
+
+def _feedback_summary():
+    """Média e comentários visíveis para a página pública (sem e-mails)."""
+    count, average = db.session.query(
+        func.count(Feedback.id), func.avg(Feedback.rating)).filter(
+        Feedback.is_hidden.is_(False)).one()
+    recent = (Feedback.query.filter(Feedback.is_hidden.is_(False),
+                                    Feedback.comment != "")
+              .order_by(Feedback.created_at.desc()).limit(12).all())
+    return {
+        "count": count or 0,
+        "average": round(average, 2) if average else None,
+        "recent": [f.public_dict() for f in recent],
+    }
+
+
+@api_bp.get("/feedback/public")
+def feedback_public():
+    return jsonify(_feedback_summary())
+
+
+@api_bp.post("/feedback")
+@login_required
+def save_feedback():
+    """Avaliação 1-5 ao fim da partida. Um por jogador por partida:
+    enviar de novo na mesma partida atualiza nota/comentário."""
+    user = current_user()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return erro("Envie a avaliação em JSON.")
+    rating = data.get("rating")
+    if not _is_int(rating) or not 1 <= rating <= 5:
+        return erro("A nota deve ser de 1 a 5 estrelas.")
+    comment = data.get("comment") or ""
+    if not isinstance(comment, str) or len(comment) > 500:
+        return erro("Comentário muito longo (máximo 500 caracteres).")
+    comment = comment.strip()
+
+    duel_match_id = data.get("duel_match_id")
+    score_id = data.get("score_id")
+    if duel_match_id is not None and not _is_int(duel_match_id):
+        return erro("Partida inválida.")
+    if score_id is not None and not _is_int(score_id):
+        return erro("Partida inválida.")
+    if duel_match_id is None and score_id is None:
+        return erro("Informe a partida avaliada.")
+
+    if duel_match_id is not None:
+        match = db.session.get(DuelMatch, duel_match_id)
+        played = match is not None and (
+            match.player1_id == user.id or match.player2_id == user.id
+            or DuelParticipant.query.filter_by(
+                match_id=match.id, user_id=user.id).first() is not None)
+        if not played:
+            return erro("Você não jogou essa partida.", 403)
+        context = "duel"
+        existing = Feedback.query.filter_by(
+            user_id=user.id, duel_match_id=duel_match_id).first()
+    else:
+        score = db.session.get(Score, score_id)
+        if score is None or score.user_id != user.id:
+            return erro("Você não jogou essa partida.", 403)
+        context = "solo"
+        existing = Feedback.query.filter_by(
+            user_id=user.id, score_id=score_id).first()
+
+    if existing:
+        existing.rating = rating
+        existing.comment = comment
+        existing.is_hidden = False
+        feedback = existing
+    else:
+        feedback = Feedback(user_id=user.id, duel_match_id=duel_match_id,
+                            score_id=score_id, context=context,
+                            rating=rating, comment=comment)
+        db.session.add(feedback)
+    db.session.commit()
+    return jsonify({"ok": True, "feedback": feedback.public_dict(),
+                    "summary": _feedback_summary()}), 201

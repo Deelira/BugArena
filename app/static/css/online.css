@@ -197,3 +197,54 @@ body.duel-open{overflow:hidden}
   background:#fff;color:var(--violet);box-shadow:0 4px 0 rgba(0,0,0,.3)}
 #startDuelBtn{flex-basis:100%;margin-top:12px;font-size:1.1rem;padding:15px}
 .duel-overlay .q-card:empty{display:none}
+
+/* ----- feedback dos jogadores ----- */
+.feedback-box{margin-top:18px;background:rgba(255,255,255,.14);
+  border:2px solid rgba(255,255,255,.3);border-radius:18px;padding:18px;text-align:left}
+.results-area .feedback-box{background:rgba(0,0,0,.25)}
+.feedback-box h3{font-size:1.25rem;margin-bottom:4px}
+.feedback-box p{font-weight:700;opacity:.92}
+.feedback-stars{display:flex;gap:6px;margin:12px 0}
+.star-btn{font-size:2.1rem;line-height:1;background:none;border:none;color:#ffe9a8;
+  padding:4px 6px;min-width:48px;min-height:48px}
+.star-btn.on{color:#ffd23f;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.feedback-comment-input{width:100%;border-radius:13px;border:2px solid rgba(255,255,255,.35);
+  background:rgba(0,0,0,.25);color:#fff;font:inherit;font-weight:700;padding:12px 14px;resize:vertical}
+.feedback-comment-input::placeholder{color:#d9ccff}
+.feedback-status{font-weight:900;color:#ffe9a8;margin-top:10px;min-height:1.3em}
+.feedback-public{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+  gap:12px;margin-top:18px}
+.feedback-comment{background:var(--surface);border:2px solid var(--line);
+  border-radius:16px;padding:15px 17px;font-weight:700;overflow-wrap:anywhere}
+.feedback-comment p{margin-top:7px;color:var(--ink)}
+.feedback-comment .stars,#feedbackSummary .stars{color:#b45309;letter-spacing:2px}
+.badge-soft{font-size:.72rem;font-weight:900;border-radius:999px;padding:3px 10px;
+  background:var(--bg);color:var(--muted);border:2px solid var(--line);margin-left:6px}
+
+/* ----- configuração da sala (anfitrião) ----- */
+.room-config{flex-basis:100%;margin-top:14px;background:rgba(0,0,0,.25);
+  border:2px solid rgba(255,255,255,.2);border-radius:16px;padding:15px}
+.room-config-summary{font-weight:900;color:#ffd23f;font-size:1.05rem}
+.room-config-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.room-config-controls[hidden]{display:none}
+.room-config-controls label{font-weight:900;color:#e4d9ff;font-size:.92rem}
+.room-config-controls select{display:block;width:100%;margin-top:6px;padding:12px;
+  border-radius:12px;border:2px solid rgba(255,255,255,.35);
+  background:rgba(0,0,0,.35);color:#fff;font:inherit;font-weight:800;min-height:48px}
+.room-config-warning{font-weight:900;color:#ffe9a8;margin-top:10px}
+.room-config-warning:empty{display:none}
+@media(max-width:560px){.room-config-controls{grid-template-columns:1fr}}
+.last-match{flex-basis:100%;margin-top:14px}
+.last-match h4{margin:0 0 8px;color:#ffd23f}
+.last-match p{font-weight:800;color:#e4d9ff;margin-top:9px}
+
+/* ----- resultado da rodada: resposta certa destacada ----- */
+.ans.correct-answer,.bug-line.correct-answer{outline:4px solid #22c55e;
+  box-shadow:0 0 0 3px #052e12,0 6px 0 rgba(0,0,0,.35);opacity:1!important}
+.ans.wrong-pick,.bug-line.wrong-pick{outline:4px solid #f43f5e;opacity:.95}
+.ans.dimmed,.bug-line.dimmed{opacity:.45}
+.reveal-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.25);
+  margin-top:16px;overflow:hidden}
+.reveal-bar span{display:block;height:100%;width:100%;background:#ffd23f;
+  transform-origin:left;animation:revealShrink linear forwards}
+@keyframes revealShrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}

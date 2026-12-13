@@ -29,6 +29,10 @@ class User(db.Model):
     email_lower = db.Column(db.String(254), nullable=False, unique=True, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     xp_total = db.Column(db.Integer, nullable=False, default=0)
+    # super admin (painel /admin) e conta desativada (não consegue logar)
+    is_admin = db.Column(db.Boolean, nullable=False, default=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    last_seen_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
 
     scores = db.relationship("Score", back_populates="user", cascade="all, delete-orphan")
@@ -49,7 +53,9 @@ class User(db.Model):
         data = {"id": self.id, "username": self.username, "xp_total": self.xp_total,
                 "level": self.level}
         if include_email:
+            # só na própria conta: e-mail e se é admin (mostra o botão Admin)
             data["email"] = self.email
+            data["is_admin"] = bool(self.is_admin)
         return data
 
 
@@ -127,3 +133,45 @@ class DuelParticipant(db.Model):
     xp_gained = db.Column(db.Integer, nullable=False, default=0)
     position = db.Column(db.Integer, nullable=False, default=1)
     is_winner = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class Feedback(db.Model):
+    """Avaliação do jogador ao fim de uma partida (1 a 5 estrelas).
+
+    Um feedback por jogador por partida: duelo (duel_match_id) ou solo
+    (score_id). Enviar de novo na mesma partida atualiza o mesmo registro.
+    is_hidden = comentário ocultado pelo admin (some da página pública,
+    mas continua no painel)."""
+
+    __tablename__ = "feedbacks"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "duel_match_id", name="uq_feedback_user_duel"),
+        db.UniqueConstraint("user_id", "score_id", name="uq_feedback_user_score"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    duel_match_id = db.Column(db.Integer, db.ForeignKey("duel_matches.id"),
+                              nullable=True, index=True)
+    score_id = db.Column(db.Integer, db.ForeignKey("scores.id"),
+                         nullable=True, index=True)
+    context = db.Column(db.String(20), nullable=False, default="duel")  # duel | solo
+    rating = db.Column(db.Integer, nullable=False)  # 1 a 5
+    comment = db.Column(db.String(500), nullable=False, default="")
+    is_hidden = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=_now, onupdate=_now)
+
+    user = db.relationship("User")
+
+    def public_dict(self):
+        """Para a página pública: sem e-mail, só nome, nota e comentário."""
+        return {
+            "id": self.id,
+            "username": self.user.username if self.user else "?",
+            "rating": self.rating,
+            "comment": self.comment,
+            "context": self.context,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }

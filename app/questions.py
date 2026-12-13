@@ -77,10 +77,58 @@ def _validate_bank(bank):
 BANK = _load_bank()
 
 
-def sample_duel_questions(rounds, rng=None):
-    """Sorteia as perguntas de um duelo (mc, bug e fill, sem repetir)."""
+# Categorias que o anfitrião pode escolher para a partida:
+# "todas", uma trilha (logica/js/python/web), um período (p1..p4) ou
+# uma cadeira específica ("p3:Banco de Dados I").
+def category_options():
+    """Lista para o seletor da sala, com quantas perguntas cada uma tem."""
+    options = [{"id": "todas", "label": "Todas as categorias",
+                "group": "Geral", "count": len(BANK)}]
+    for trail in ("logica", "js", "python", "web"):
+        options.append({"id": trail, "label": TRAILS[trail], "group": "Trilhas",
+                        "count": sum(1 for q in BANK if q["t"] == trail)})
+    for period in ("p1", "p2", "p3", "p4"):
+        options.append({"id": period, "label": TRAILS[period] + " (todas as cadeiras)",
+                        "group": "Faculdade", "count": sum(
+                            1 for q in BANK if q["t"] == period)})
+        subjects = sorted({q["s"] for q in BANK
+                           if q["t"] == period and q.get("s")})
+        for subject in subjects:
+            options.append({
+                "id": f"{period}:{subject}",
+                "label": f"{TRAILS[period]} · {subject}",
+                "group": "Cadeiras",
+                "count": sum(1 for q in BANK
+                             if q["t"] == period and q.get("s") == subject),
+            })
+    return options
+
+
+def category_label(category):
+    for option in category_options():
+        if option["id"] == category:
+            return option["label"]
+    return "Todas as categorias"
+
+
+def questions_for_category(category):
+    if not category or category == "todas":
+        return list(BANK)
+    if ":" in category:
+        period, subject = category.split(":", 1)
+        return [q for q in BANK if q["t"] == period and q.get("s") == subject]
+    if category in TRAILS:
+        return [q for q in BANK if q["t"] == category]
+    return list(BANK)
+
+
+def sample_duel_questions(rounds, category="todas", rng=None):
+    """Sorteia as perguntas de um duelo na categoria escolhida, sem
+    repetir. Se a categoria tiver menos que o pedido, devolve todas
+    as dela (quem chama avisa e ajusta o total de rodadas)."""
     rng = rng or random
-    return rng.sample(BANK, rounds)
+    pool = questions_for_category(category)
+    return rng.sample(pool, min(rounds, len(pool)))
 
 
 def normalize_fill(value):

@@ -18,7 +18,7 @@ Visitante joga os modos solo nas duas versões. Na versão online, quem está lo
 - **Ache o Bug** — encontre a linha errada do código antes do tempo acabar.
 - **Duelo de Código** — melhor de 5 contra o bot **B.U.G.**, com barra de corrida mostrando quem está na frente.
 - **Maratona de Férias** — 20 perguntas misturando os quatro primeiros períodos do curso, para revisar tudo de uma vez.
-- **Duelo online** (versão completa) — jogue com seus amigos: vários jogadores na mesma sala pelo código, a mesma pergunta ao mesmo tempo, 5 rodadas, o anfitrião começa quando todo mundo entrar, servidor controlando relógio, respostas e pontos (500 pelo acerto + até 500 pela velocidade), ranking ao vivo e pódio no fim. Caiu a conexão? Tem uma janela de reconexão e o jogo não trava para os outros.
+- **Duelo online** (versão completa) — jogue com seus amigos: vários jogadores na mesma sala pelo código, a mesma pergunta ao mesmo tempo. O anfitrião escolhe a **quantidade de perguntas (5, 10, 15 ou 20)** e a **categoria** (todas, uma trilha — Lógica/JavaScript/Python/Web & API —, um período da faculdade ou uma cadeira específica; se a categoria tiver menos perguntas que o pedido, a partida é ajustada sem repetir, com aviso). Servidor controlando relógio, respostas e pontos (500 pelo acerto + até 500 pela velocidade), pausa de ~9s mostrando a resposta certa destacada e o que cada um marcou, ranking ao vivo e pódio no fim. **A sala não fecha ao finalizar**: volta para a espera com o placar da última partida e o anfitrião pode começar de novo com o mesmo código (revanche). Caiu a conexão? Tem uma janela de reconexão e o jogo não trava para os outros.
 
 ## Conteúdo
 
@@ -31,6 +31,13 @@ São **100 desafios** em trilhas de Lógica, JavaScript, Python e Web & API, mai
 
 No pódio, o jogo mostra o desempenho por período e indica qual repassar primeiro. O servidor usa exatamente o mesmo banco de 100 desafios da demo (`app/questions.json`, regenerável com `python scripts/extract_questions.py`).
 
+## Super admin e feedback dos jogadores
+
+- **Painel do dono em `/admin`**: visão geral (contas cadastradas, quem já jogou, partidas solo/duelos, nota média), lista de contas com busca (cadastro, último acesso, XP, nível, partidas, vitórias/derrotas, última partida), histórico por conta e controles — promover/rebaixar admin, desativar/reativar conta (desativada não loga e sai do ranking), resetar XP/estatísticas e excluir conta. Tudo com confirmação; o admin não consegue se excluir/desativar/rebaixar.
+- **Como virar admin**: defina `ADMIN_USERNAME` (ou `ADMIN_EMAIL`) no ambiente com o usuário/e-mail da sua conta. Na inicialização e no login, essa conta é promovida a super admin — sem mexer no banco na mão e sem senha no código. Quem é admin vê o botão "🛠️ Admin" na barra superior.
+- **Feedback de fim de partida**: ao terminar um duelo online (e partida solo logado), cada jogador recebe na tela final o convite para avaliar de 1 a 5 estrelas, com comentário opcional e opção de pular. Um feedback por jogador por partida (reenviar atualiza). A média e os comentários recentes aparecem na seção "O que os jogadores acharam" da própria página, só com nome de usuário (sem e-mail). No painel, o admin vê todos os feedbacks e pode ocultar/excluir comentários.
+- **Migração segura**: as colunas novas de `users` (`is_admin`, `is_active`, `last_seen_at`) e a tabela `feedbacks` são criadas automaticamente na inicialização, sem apagar dados existentes (SQLite e PostgreSQL).
+
 ## Arquitetura da versão online
 
 ```
@@ -40,12 +47,13 @@ app/
   __init__.py               factory do Flask + CSRF + cookies de sessão
   models.py                 User, Score, DuelMatch (SQLAlchemy)
   auth.py                   cadastro/login (usuário ou e-mail)/logout
-  api.py                    salvar pontuação solo, perfil, ranking
+  api.py                    salvar pontuação solo, perfil, ranking, feedback
+  admin.py                  super admin: painel /admin + API /api/admin
   sockets.py                salas e regras do duelo online (Socket.IO)
   questions.py/.json        os 100 desafios + validação e conferência de respostas
   templates/index.html      página do jogo servida pelo Flask
   static/css|js             jogo solo (game.*) + camada online (online.*)
-tests/                      pytest: auth, pontuações, duelo completo, smoke
+tests/                      pytest: auth, pontuações, duelo, admin/feedback, smoke
 render.yaml                 Blueprint da Render (web + PostgreSQL gratuitos)
 ```
 

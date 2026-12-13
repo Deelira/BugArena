@@ -8,7 +8,9 @@ import re
 import secrets
 from functools import wraps
 
-from flask import Blueprint, jsonify, request, session
+from datetime import datetime, timezone
+
+from flask import Blueprint, current_app, jsonify, request, session
 from sqlalchemy.exc import IntegrityError
 
 from .models import User, db
@@ -33,7 +35,37 @@ def current_user():
     user_id = session.get("user_id")
     if not user_id:
         return None
-    return db.session.get(User, user_id)
+    user = db.session.get(User, user_id)
+    if user is None or not user.is_active:
+        return None  # conta desativada pelo admin não usa a sessão
+    return user
+
+
+def admin_required(view):
+    """Só super admin logado (painel /admin e API /api/admin)."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        user = current_user()
+        if user is None:
+            return erro("Você precisa estar logado para fazer isso.", 401)
+        if not user.is_admin:
+            return erro("Acesso restrito ao administrador.", 403)
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def promote_admin_from_env(user):
+    """ADMIN_USERNAME / ADMIN_EMAIL no ambiente promovem essa conta a
+    super admin (cadastro novo ou conta que já existia). É assim que o
+    dono do sistema vira admin sem mexer no banco na mão."""
+    admin_username = (current_app.config.get("ADMIN_USERNAME") or "").strip().lower()
+    admin_email = (current_app.config.get("ADMIN_EMAIL") or "").strip().lower()
+    if (admin_username and user.username_lower == admin_username) or \
+            (admin_email and user.email_lower == admin_email):
+        user.is_admin = True
+        return True
+    return False
 
 
 def login_required(view):
@@ -88,8 +120,10 @@ def register():
         return erro("Esse e-mail já está cadastrado. Tente entrar.", 409)
 
     user = User(username=username, username_lower=username.lower(),
-                email=email, email_lower=email.lower())
+                email=email, email_lower=email.lower(),
+                last_seen_at=datetime.now(timezone.utc))
     user.set_password(password)
+    promote_admin_from_env(user)
     db.session.add(user)
     try:
         db.session.commit()
@@ -115,7 +149,12 @@ def login():
     # mensagem genérica: não revela se o problema foi o usuário ou a senha
     if user is None or not user.check_password(password):
         return erro("Usuário/e-mail ou senha incorretos.", 401)
+    if not user.is_active:
+        return erro("Esta conta foi desativada. Fale com o administrador.", 403)
 
+    promote_admin_from_env(user)
+    user.last_seen_at = datetime.now(timezone.utc)
+    db.session.commit()
     _start_session(user)
     return jsonify({"user": user.public_dict(include_email=True),
                     "csrf_token": session["csrf_token"]})

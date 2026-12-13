@@ -10,9 +10,12 @@ from datetime import timedelta
 from flask import Flask, jsonify, render_template, request, session
 from flask_socketio import SocketIO
 
+from sqlalchemy import inspect, text
+
+from .admin import admin_bp
 from .api import api_bp
-from .auth import auth_bp
-from .models import db
+from .auth import auth_bp, promote_admin_from_env
+from .models import User, db
 from .sockets import register_socket_handlers
 
 
@@ -54,13 +57,16 @@ def create_app(config_overrides=None):
         # duelo online (segundos configuráveis por ambiente)
         DUEL_ROUNDS=int(os.environ.get("DUEL_ROUNDS", "5")),
         DUEL_ROUND_SECONDS=float(os.environ.get("DUEL_ROUND_SECONDS", "60")),
-        DUEL_REVEAL_SECONDS=float(os.environ.get("DUEL_REVEAL_SECONDS", "4")),
+        DUEL_REVEAL_SECONDS=float(os.environ.get("DUEL_REVEAL_SECONDS", "9")),  # tempo para ver a resposta certa
         # pausa entre "oponente entrou" e a 1ª pergunta: tempo do popup
         # grande com os dois jogadores e a contagem 3-2-1 na tela
         DUEL_COUNTDOWN_SECONDS=float(os.environ.get("DUEL_COUNTDOWN_SECONDS", "3.6")),
         DUEL_RECONNECT_SECONDS=float(os.environ.get("DUEL_RECONNECT_SECONDS", "30")),
         DUEL_QUESTION_PROVIDER=None,
         SOCKETIO_ASYNC_MODE=os.environ.get("SOCKETIO_ASYNC_MODE", "threading"),
+        # super admin: a conta com este usuário/e-mail vira admin
+        ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME", ""),
+        ADMIN_EMAIL=os.environ.get("ADMIN_EMAIL", ""),
     )
     if config_overrides:
         app.config.update(config_overrides)
@@ -68,6 +74,7 @@ def create_app(config_overrides=None):
     db.init_app(app)
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(admin_bp)
 
     socketio = SocketIO(cors_allowed_origins=None)  # mesma origem apenas
     socketio.init_app(app, async_mode=app.config["SOCKETIO_ASYNC_MODE"])
@@ -98,6 +105,44 @@ def create_app(config_overrides=None):
         return "Página não encontrada.", 404
 
     with app.app_context():
-        db.create_all()  # projeto pequeno: sem migrações por enquanto
+        db.create_all()  # cria tabelas novas (ex.: feedbacks)
+        _migrate_users_table()
+        _promote_admin_from_env()
 
     return app
+
+
+def _migrate_users_table():
+    """Adiciona colunas novas em users sem apagar dados (SQLite e
+    PostgreSQL). create_all não altera tabela que já existe."""
+    columns = {c["name"] for c in inspect(db.engine).get_columns("users")}
+    additions = {
+        "is_admin": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "is_active": "BOOLEAN NOT NULL DEFAULT TRUE",
+        "last_seen_at": "TIMESTAMP WITH TIME ZONE",
+    }
+    # SQLite não aceita WITH TIME ZONE nem TRUE/FALSE em alguns casos antigos
+    if db.engine.dialect.name == "sqlite":
+        additions = {
+            "is_admin": "BOOLEAN NOT NULL DEFAULT 0",
+            "is_active": "BOOLEAN NOT NULL DEFAULT 1",
+            "last_seen_at": "DATETIME",
+        }
+    with db.engine.begin() as conn:
+        for name, ddl in additions.items():
+            if name not in columns:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
+
+
+def _promote_admin_from_env():
+    """Na inicialização, promove a conta do ADMIN_USERNAME/ADMIN_EMAIL
+    se ela já existir (conta criada antes da variável ser definida)."""
+    from flask import current_app
+    username = (current_app.config.get("ADMIN_USERNAME") or "").strip()
+    email = (current_app.config.get("ADMIN_EMAIL") or "").strip()
+    if not username and not email:
+        return
+    for user in User.query.all():
+        if promote_admin_from_env(user):
+            db.session.commit()
+            return

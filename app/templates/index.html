@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261213-multi2') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261213-multi2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261213-admin1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261213-admin1') }}">
 </head>
 <body>
 
@@ -288,7 +288,7 @@
     <div class="wrap">
       <div class="road">
         <h2>Duelo online de verdade ⚔️</h2>
-        <p class="lead">Jogue com seus amigos: vários jogadores na mesma sala, a mesma pergunta ao mesmo tempo, melhor de 5 rodadas. Crie a sala, mande o código, espere todo mundo entrar e aperte começar. O servidor sorteia os desafios, controla o relógio e pontua por acerto e velocidade. Precisa estar logado — o XP entra no seu perfil e no ranking.</p>
+        <p class="lead">Jogue com seus amigos: vários jogadores na mesma sala, a mesma pergunta ao mesmo tempo, com quantidade de perguntas e categoria escolhidas pelo anfitrião. Crie a sala, mande o código, espere todo mundo entrar e aperte começar. O servidor sorteia os desafios, controla o relógio e pontua por acerto e velocidade. Precisa estar logado — o XP entra no seu perfil e no ranking.</p>
         <div class="duel-lobby" id="duelLobby">
           <div class="lobby-card">
             <h3>Criar sala</h3>
@@ -299,6 +299,24 @@
               <strong class="mono" id="roomCodeText">------</strong>
               <button class="btn btn-ghost btn-small" type="button" id="copyCodeBtn">Copiar</button>
               <ul class="waiting-players" id="waitingPlayers" aria-live="polite"></ul>
+              <div class="room-config" id="roomConfig">
+                <p class="room-config-summary" id="roomConfigSummary" aria-live="polite"></p>
+                <div class="room-config-controls" id="roomConfigControls" hidden>
+                  <label>Quantidade de perguntas
+                    <select id="roundsSelect" aria-label="Quantidade de perguntas">
+                      <option value="5">5 perguntas</option>
+                      <option value="10">10 perguntas</option>
+                      <option value="15">15 perguntas</option>
+                      <option value="20">20 perguntas</option>
+                    </select></label>
+                  <label>Categoria
+                    <select id="categorySelect" aria-label="Categoria das perguntas">
+                      <option value="todas">Todas as categorias</option>
+                    </select></label>
+                </div>
+                <p class="room-config-warning" id="roomConfigWarning" aria-live="polite"></p>
+              </div>
+              <div class="last-match" id="lastMatch" hidden></div>
               <button class="btn btn-primary" type="button" id="startDuelBtn" hidden>▶ Começar o jogo</button>
               <p class="lobby-status" id="createRoomStatus" aria-live="polite">Aguardando o outro jogador entrar…</p>
             </div>
@@ -330,7 +348,7 @@
               <p class="versus-title" id="versusTitle">⚔️ Todo mundo entrou!</p>
               <ul class="versus-players" id="versusPlayers"></ul>
               <div class="versus-count mono" id="versusCount" aria-live="polite">3</div>
-              <p class="versus-sub" id="versusSub">Melhor de 5 rodadas. A primeira pergunta já vem…</p>
+              <p class="versus-sub" id="versusSub">A primeira pergunta já vem…</p>
             </div>
             <p class="lobby-status" id="duelStatus" aria-live="polite"></p>
             <div class="q-card" id="duelQCard"></div>
@@ -339,6 +357,14 @@
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="below" id="feedback" style="padding-bottom:58px">
+    <div class="wrap">
+      <h2>O que os jogadores acharam ⭐</h2>
+      <p class="lead" id="feedbackSummary">Carregando avaliações…</p>
+      <div class="feedback-public" id="feedbackPublic"></div>
     </div>
   </section>
 
@@ -398,7 +424,7 @@
 
 <!-- cliente Socket.IO 4.7.5 (MIT) vendorizado: sem depender de CDN -->
 <script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/game.js', v='20261213-multi2') }}"></script>
-<script src="{{ url_for('static', filename='js/online.js', v='20261213-multi2') }}"></script>
+<script src="{{ url_for('static', filename='js/game.js', v='20261213-admin1') }}"></script>
+<script src="{{ url_for('static', filename='js/online.js', v='20261213-admin1') }}"></script>
 </body>
 </html>

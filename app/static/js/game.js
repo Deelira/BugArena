@@ -723,6 +723,7 @@ function endGame(quit){
     + "<div><b>+" + fmt(xpGain) + "</b><span>XP ganho</span></div>"
     + "</div>"
     + '<p class="save-status" id="saveStatus" aria-live="polite"></p>'
+    + '<div id="soloFeedbackBox"></div>'
     + '<div class="stage-actions">'
     + '<button class="btn btn-primary" type="button" id="againBtn">Jogar de novo ▸</button>'
     + '<button class="btn btn-ghost" type="button" id="menuBtn">Trocar de modo</button>'
