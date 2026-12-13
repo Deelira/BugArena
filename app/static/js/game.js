@@ -246,11 +246,11 @@ var BANK = [
 ];
 
 var MODES = {
-  quiz:     { name:"Quiz Relâmpago",    types:["mc","bug"],        rounds:8, time:35 },
-  complete: { name:"Complete o Código", types:["fill"],            rounds:8, time:45 },
-  bug:      { name:"Ache o Bug",        types:["bug"],             rounds:8, time:35 },
-  duelo:    { name:"Duelo de Código",   types:["mc","fill","bug"], rounds:5, time:30 },
-  maratona: { name:"Maratona de Férias",types:["mc","fill","bug"], rounds:20, time:40, faculty:true }
+  quiz:     { name:"Quiz Relâmpago",    types:["mc","bug"],        rounds:8, time:60 },
+  complete: { name:"Complete o Código", types:["fill"],            rounds:8, time:75 },
+  bug:      { name:"Ache o Bug",        types:["bug"],             rounds:8, time:60 },
+  duelo:    { name:"Duelo de Código",   types:["mc","fill","bug"], rounds:5, time:60 },
+  maratona: { name:"Maratona de Férias",types:["mc","fill","bug"], rounds:20, time:60, faculty:true }
 };
 /* símbolos próprios da arena: tokens de código, um por alternativa */
 var SHAPES = ["&lt;/&gt;", "{ }", "=&gt;", "[ ]"];

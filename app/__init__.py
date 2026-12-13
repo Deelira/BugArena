@@ -53,7 +53,7 @@ def create_app(config_overrides=None):
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         # duelo online (segundos configuráveis por ambiente)
         DUEL_ROUNDS=int(os.environ.get("DUEL_ROUNDS", "5")),
-        DUEL_ROUND_SECONDS=float(os.environ.get("DUEL_ROUND_SECONDS", "30")),
+        DUEL_ROUND_SECONDS=float(os.environ.get("DUEL_ROUND_SECONDS", "60")),
         DUEL_REVEAL_SECONDS=float(os.environ.get("DUEL_REVEAL_SECONDS", "4")),
         DUEL_RECONNECT_SECONDS=float(os.environ.get("DUEL_RECONNECT_SECONDS", "30")),
         DUEL_QUESTION_PROVIDER=None,

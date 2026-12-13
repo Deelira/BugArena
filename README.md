@@ -86,7 +86,7 @@ A suíte cobre cadastro/login/logout e duplicidades, salvamento de pontuação/p
 | `SECRET_KEY` | Assinatura da sessão — obrigatória em produção | chave de dev (só local) |
 | `COOKIE_SECURE` | `1` força cookie só via HTTPS | ligado automaticamente na Render |
 | `SOCKETIO_ASYNC_MODE` | `gevent` em produção | `threading` (dev) |
-| `DUEL_ROUND_SECONDS` | Tempo por rodada do duelo | `30` |
+| `DUEL_ROUND_SECONDS` | Tempo por rodada do duelo | `60` |
 | `DUEL_RECONNECT_SECONDS` | Janela de reconexão antes do WO | `30` |
 | `DUEL_REVEAL_SECONDS` | Pausa mostrando a explicação entre rodadas | `4` |
 | `PORT` | Porta do servidor | `5000` local; a Render injeta a dela |
