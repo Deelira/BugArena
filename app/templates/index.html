@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261213-multi2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261213-multi2') }}">
 </head>
 <body>
 
@@ -398,7 +398,7 @@
 
 <!-- cliente Socket.IO 4.7.5 (MIT) vendorizado: sem depender de CDN -->
 <script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/game.js') }}"></script>
-<script src="{{ url_for('static', filename='js/online.js') }}"></script>
+<script src="{{ url_for('static', filename='js/game.js', v='20261213-multi2') }}"></script>
+<script src="{{ url_for('static', filename='js/online.js', v='20261213-multi2') }}"></script>
 </body>
 </html>

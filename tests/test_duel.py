@@ -242,6 +242,11 @@ def test_multiplayer_room_with_three_players(app):
     sock_c.emit("duel:join", {"code": code})
     lobby = wait_event(sock_a, "duel:lobby")
     assert [p["username"] for p in lobby["players"]] == ["jogadora", "jogadorb", "jogadorc"]
+    # REGRA: nada começa sozinho — sem o play do anfitrião, todos esperam
+    import time as _time; _time.sleep(0.3)
+    for sock in (sock_a, sock_b, sock_c):
+        names = [pkt["name"] for pkt in sock.get_received()]
+        assert "duel:starting" not in names and "duel:question" not in names
 
     sock_a.emit("duel:start")
     for sock in (sock_a, sock_b, sock_c):
