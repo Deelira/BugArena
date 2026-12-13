@@ -55,6 +55,9 @@ def create_app(config_overrides=None):
         DUEL_ROUNDS=int(os.environ.get("DUEL_ROUNDS", "5")),
         DUEL_ROUND_SECONDS=float(os.environ.get("DUEL_ROUND_SECONDS", "60")),
         DUEL_REVEAL_SECONDS=float(os.environ.get("DUEL_REVEAL_SECONDS", "4")),
+        # pausa entre "oponente entrou" e a 1ª pergunta: tempo do popup
+        # grande com os dois jogadores e a contagem 3-2-1 na tela
+        DUEL_COUNTDOWN_SECONDS=float(os.environ.get("DUEL_COUNTDOWN_SECONDS", "3.6")),
         DUEL_RECONNECT_SECONDS=float(os.environ.get("DUEL_RECONNECT_SECONDS", "30")),
         DUEL_QUESTION_PROVIDER=None,
         SOCKETIO_ASYNC_MODE=os.environ.get("SOCKETIO_ASYNC_MODE", "threading"),

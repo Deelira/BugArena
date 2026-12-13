@@ -27,6 +27,7 @@ def make_app(tmp_path):
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/test{counter['n']}.db",
             "DUEL_ROUND_SECONDS": 5.0,
             "DUEL_REVEAL_SECONDS": 0.05,
+            "DUEL_COUNTDOWN_SECONDS": 0.05,
             "DUEL_RECONNECT_SECONDS": 0.5,
             "DUEL_QUESTION_PROVIDER": lambda rounds: FIXED_QUESTIONS[:rounds],
         }

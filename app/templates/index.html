@@ -288,22 +288,24 @@
     <div class="wrap">
       <div class="road">
         <h2>Duelo online de verdade ⚔️</h2>
-        <p class="lead">Dois jogadores, a mesma pergunta ao mesmo tempo, melhor de 5 rodadas. O servidor sorteia os desafios, controla o relógio e pontua por acerto e velocidade. Precisa estar logado — o XP do duelo entra no seu perfil e no ranking.</p>
+        <p class="lead">Jogue com seus amigos: vários jogadores na mesma sala, a mesma pergunta ao mesmo tempo, melhor de 5 rodadas. Crie a sala, mande o código, espere todo mundo entrar e aperte começar. O servidor sorteia os desafios, controla o relógio e pontua por acerto e velocidade. Precisa estar logado — o XP entra no seu perfil e no ranking.</p>
         <div class="duel-lobby" id="duelLobby">
           <div class="lobby-card">
             <h3>Criar sala</h3>
-            <p>Gere um código e mande para um amigo entrar.</p>
+            <p>Gere um código e mande para seus amigos entrarem.</p>
             <button class="btn btn-primary" type="button" id="createRoomBtn">Criar sala de duelo</button>
             <div class="room-code-box" id="roomCodeBox" hidden>
               <span>Seu código:</span>
               <strong class="mono" id="roomCodeText">------</strong>
               <button class="btn btn-ghost btn-small" type="button" id="copyCodeBtn">Copiar</button>
-              <p class="lobby-status" id="createRoomStatus" aria-live="polite">Aguardando o oponente entrar…</p>
+              <ul class="waiting-players" id="waitingPlayers" aria-live="polite"></ul>
+              <button class="btn btn-primary" type="button" id="startDuelBtn" hidden>▶ Começar o jogo</button>
+              <p class="lobby-status" id="createRoomStatus" aria-live="polite">Aguardando o outro jogador entrar…</p>
             </div>
           </div>
           <div class="lobby-card">
             <h3>Entrar numa sala</h3>
-            <p>Digite o código que seu amigo compartilhou.</p>
+            <p>Digite o código que seu amigo compartilhou e entre na sala com a galera.</p>
             <form class="join-row" id="joinRoomForm">
               <input class="fill-input mono" id="joinCodeInput" type="text" maxlength="8"
                      autocomplete="off" autocapitalize="characters" spellcheck="false"
@@ -313,16 +315,28 @@
             <p class="lobby-status" id="joinRoomStatus" aria-live="polite"></p>
           </div>
         </div>
-        <div class="duel-stage" id="duelStage" hidden>
-          <div class="duel-head">
-            <div class="duel-player"><span id="duelYouName">Você</span><strong id="duelYouScore">0</strong></div>
-            <div class="duel-mid"><span id="duelRoundLabel">Rodada 1/5</span><span class="duel-timer mono" id="duelTimer">30</span></div>
-            <div class="duel-player"><span id="duelOppName">Oponente</span><strong id="duelOppScore">0</strong></div>
+        <!-- popup grande do duelo: entrada do oponente, contagem e
+             perguntas surgem aqui, em tela cheia, para todos os jogadores -->
+        <div class="duel-overlay" id="duelOverlay" hidden>
+          <div class="duel-stage" id="duelStage" role="dialog" aria-modal="true" aria-label="Duelo online">
+            <div class="duel-head">
+              <div class="duel-mid"><span id="duelRoundLabel">Rodada 1/5</span></div>
+              <div class="duel-mid"><span class="duel-timer mono" id="duelTimer">60</span><small>segundos</small></div>
+              <div class="duel-mid"><span id="duelPlayersCount">⚔️</span></div>
+            </div>
+            <ol class="duel-ranking" id="duelRanking" aria-label="Placar dos jogadores"></ol>
+            <p class="duel-alert" id="duelAlert" role="alert" hidden></p>
+            <div class="duel-versus" id="duelVersus" hidden>
+              <p class="versus-title" id="versusTitle">⚔️ Todo mundo entrou!</p>
+              <ul class="versus-players" id="versusPlayers"></ul>
+              <div class="versus-count mono" id="versusCount" aria-live="polite">3</div>
+              <p class="versus-sub" id="versusSub">Melhor de 5 rodadas. A primeira pergunta já vem…</p>
+            </div>
+            <p class="lobby-status" id="duelStatus" aria-live="polite"></p>
+            <div class="q-card" id="duelQCard"></div>
+            <div id="duelAnswerZone"></div>
+            <div class="feedback" id="duelFeedback" aria-live="polite"></div>
           </div>
-          <p class="lobby-status" id="duelStatus" aria-live="polite"></p>
-          <div class="q-card" id="duelQCard"></div>
-          <div id="duelAnswerZone"></div>
-          <div class="feedback" id="duelFeedback" aria-live="polite"></div>
         </div>
       </div>
     </div>

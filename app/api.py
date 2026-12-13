@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import func, or_
 
 from .auth import current_user, erro, login_required
-from .models import DuelMatch, Score, User, db
+from .models import DuelMatch, DuelParticipant, Score, User, db
 from .questions import MAX_POINTS_PER_ROUND, SOLO_MODES, TRAILS
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -89,12 +89,25 @@ def save_score():
 
 
 def _duel_stats(user_id):
-    matches = DuelMatch.query.filter(
+    # partidas novas (vários jogadores): uma linha por participante
+    parts = DuelParticipant.query.filter_by(user_id=user_id).all()
+    played = len(parts)
+    wins = sum(1 for part in parts if part.is_winner)
+    draws = 0
+    for part in parts:
+        match = db.session.get(DuelMatch, part.match_id)
+        if match and match.winner_id is None:
+            draws += 1
+    # partidas antigas 1 contra 1, sem linhas de participante
+    known = {part.match_id for part in parts}
+    legacy = [m for m in DuelMatch.query.filter(
         or_(DuelMatch.player1_id == user_id, DuelMatch.player2_id == user_id)).all()
-    wins = sum(1 for m in matches if m.winner_id == user_id)
-    draws = sum(1 for m in matches if m.winner_id is None)
-    return {"played": len(matches), "wins": wins, "draws": draws,
-            "losses": len(matches) - wins - draws}
+        if m.id not in known]
+    played += len(legacy)
+    wins += sum(1 for m in legacy if m.winner_id == user_id)
+    draws += sum(1 for m in legacy if m.winner_id is None)
+    return {"played": played, "wins": wins, "draws": draws,
+            "losses": played - wins - draws}
 
 
 @api_bp.get("/profile")

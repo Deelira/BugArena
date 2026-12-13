@@ -306,6 +306,7 @@ function sfx(name){
   if(name==="wrong"){ beep(220,.25,0,"sawtooth",.07); beep(165,.35,.12,"sawtooth",.07); }
   if(name==="fanfare"){ [523,659,784,1046].forEach(function(f,i){ beep(f,.32,i*.13,"triangle",.14); }); }
 }
+window.BugArenaSfx = sfx;  // duelo online reaproveita os mesmos sons/mudo
 $("soundBtn").addEventListener("click",function(){
   soundOn = !soundOn;
   this.setAttribute("aria-pressed", soundOn ? "true" : "false");

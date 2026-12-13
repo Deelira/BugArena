@@ -7,7 +7,7 @@
 | Versão | Onde | O que tem |
 |---|---|---|
 | **Demo pública** | [deelira.github.io/BugArena](https://deelira.github.io/BugArena/) | O `index.html` da raiz: arquivo único, sem login, todos os modos solo e duelo contra o bot. |
-| **Versão online completa** | [bugarena-yxdo.onrender.com](https://bugarena-yxdo.onrender.com/) | Tudo da demo **+ conta de jogador, XP salvo, perfil, ranking e duelo online 1 contra 1 em tempo real**. |
+| **Versão online completa** | [bugarena-yxdo.onrender.com](https://bugarena-yxdo.onrender.com/) | Tudo da demo **+ conta de jogador, XP salvo, perfil, ranking e duelo online com vários jogadores em tempo real**. |
 
 Visitante joga os modos solo nas duas versões. Na versão online, quem está logado salva o XP de cada partida solo, aparece no ranking e pode desafiar um amigo com código de sala.
 
@@ -18,7 +18,7 @@ Visitante joga os modos solo nas duas versões. Na versão online, quem está lo
 - **Ache o Bug** — encontre a linha errada do código antes do tempo acabar.
 - **Duelo de Código** — melhor de 5 contra o bot **B.U.G.**, com barra de corrida mostrando quem está na frente.
 - **Maratona de Férias** — 20 perguntas misturando os quatro primeiros períodos do curso, para revisar tudo de uma vez.
-- **Duelo online** (versão completa) — dois jogadores reais, a mesma pergunta ao mesmo tempo, 5 rodadas, servidor controlando relógio, respostas e pontos (500 pelo acerto + até 500 pela velocidade). Caiu a conexão? Tem uma janela de reconexão; se não voltar, perde por WO.
+- **Duelo online** (versão completa) — jogue com seus amigos: vários jogadores na mesma sala pelo código, a mesma pergunta ao mesmo tempo, 5 rodadas, o anfitrião começa quando todo mundo entrar, servidor controlando relógio, respostas e pontos (500 pelo acerto + até 500 pela velocidade), ranking ao vivo e pódio no fim. Caiu a conexão? Tem uma janela de reconexão e o jogo não trava para os outros.
 
 ## Conteúdo
 

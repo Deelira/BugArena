@@ -13,7 +13,15 @@
   var csrfToken = "";
   var savedMatches = {};   // evita salvar o mesmo resultado duas vezes
   var socket = null;
-  var duel = { code: null, round: 0, timer: null, answered: false, finished: false };
+  var duel = { code: null, round: 0, timer: null, countdownTimer: null,
+    answered: false, finished: false, players: [], hostId: null };
+
+  function sfx(name) { if (window.BugArenaSfx) window.BugArenaSfx(name); }
+  function opponentOf(players) {
+    return (players || []).filter(function (p) {
+      return !currentUser || p.id !== currentUser.id;
+    })[0] || null;
+  }
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;")
@@ -221,22 +229,110 @@
     return socket;
   }
 
-  function updateDuelScores(players) {
-    if (!players || !currentUser) return;
-    players.forEach(function (p) {
-      if (p.id === currentUser.id) {
-        $("duelYouName").textContent = p.username + " (você)";
-        $("duelYouScore").textContent = fmt(p.points);
-      } else {
-        $("duelOppName").textContent = p.username;
-        $("duelOppScore").textContent = fmt(p.points);
-      }
+  /* sala de espera: quem já entrou, com nome, e quem ainda falta */
+  function renderWaiting(players, hostId) {
+    var list = $("waitingPlayers");
+    if (!list) return;
+    if (hostId != null) duel.hostId = hostId;
+    var me = currentUser;
+    var html = "";
+    (players || []).forEach(function (p) {
+      html += '<li class="wp-in"><span class="wp-check">✓</span> '
+        + esc(p.username) + (me && p.id === me.id ? " (você)" : "")
+        + (p.id === duel.hostId ? " 👑 anfitrião" : "") + " entrou</li>";
     });
+    html += '<li class="wp-waiting"><span class="wp-spinner" aria-hidden="true"></span> '
+      + ((players || []).length < 2
+        ? "Aguardando seus amigos entrarem com o código…"
+        : "Pode chamar mais amigos — ou o anfitrião já pode começar!")
+      + "</li>";
+    list.innerHTML = html;
+    var iAmHost = me && duel.hostId === me.id;
+    $("startDuelBtn").hidden = !(iAmHost && (players || []).length >= 2);
+    if (!iAmHost && (players || []).length >= 2) {
+      $("createRoomStatus").textContent = "Você entrou! Aguardando o anfitrião começar o jogo…";
+    }
   }
 
+  function rankingHtml(players) {
+    var ordered = (players || []).slice().sort(function (a, b) { return b.points - a.points; });
+    return ordered.map(function (p, i) {
+      var me = currentUser && p.id === currentUser.id;
+      var medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : (i + 1) + "º";
+      return '<li class="' + (me ? "me" : "") + (p.connected === false ? " off" : "") + '">'
+        + "<span>" + medal + " " + esc(p.username) + (me ? " (você)" : "")
+        + (p.connected === false ? " · caiu" : "") + "</span>"
+        + "<strong>" + fmt(p.points) + " pts</strong></li>";
+    }).join("");
+  }
+  function updateDuelScores(players) {
+    if (players) duel.players = players;
+    if (!players) return;
+    $("duelRanking").innerHTML = rankingHtml(players);
+    $("duelPlayersCount").textContent = "⚔️ " + players.length + " jogadores";
+  }
+
+  /* popup grande em tela cheia: é aqui que o duelo acontece */
   function showDuelStage() {
-    $("duelStage").hidden = false;
-    $("duelStage").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("duelOverlay").hidden = false;
+    document.body.classList.add("duel-open");
+    $("duelStage").scrollTop = 0;
+  }
+  function hideDuelStage() {
+    $("duelOverlay").hidden = true;
+    document.body.classList.remove("duel-open");
+    clearInterval(duel.countdownTimer);
+  }
+  function duelAlert(text) {
+    var el = $("duelAlert");
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
+
+  /* oponente entrou: os dois frente a frente + contagem 3-2-1 */
+  function showVersus(players, totalRounds, countdownSeconds) {
+    $("versusTitle").textContent = "⚔️ Todo mundo entrou!";
+    $("versusPlayers").innerHTML = (players || []).map(function (p) {
+      var me = currentUser && p.id === currentUser.id;
+      return '<li class="' + (me ? "me" : "") + '"><span class="versus-face-sm">'
+        + (me ? "&lt;/&gt;" : "{ }") + "</span><b>" + esc(p.username)
+        + (me ? " (você)" : "") + "</b><small>entrou ✓</small></li>";
+    }).join("");
+    $("versusSub").textContent = "Melhor de " + totalRounds
+      + " rodadas. A primeira pergunta já vem…";
+    $("duelVersus").hidden = false;
+    $("duelQCard").innerHTML = "";
+    $("duelAnswerZone").innerHTML = "";
+    $("duelFeedback").className = "feedback";
+    $("duelFeedback").innerHTML = "";
+    duelAlert("");
+    showDuelStage();
+    sfx("fanfare");
+    var total = Math.max(0.6, countdownSeconds || 3.6);
+    var end = Date.now() + total * 1000;
+    var lastShown = "";
+    clearInterval(duel.countdownTimer);
+    function tick() {
+      var left = (end - Date.now()) / 1000;
+      var shown = left > total - 1 ? "3" : left > total - 2 ? "2"
+        : left > total - 3 ? "1" : "Vai!";
+      if (shown !== lastShown) {
+        lastShown = shown;
+        var el = $("versusCount");
+        el.textContent = shown;
+        el.classList.remove("pop");
+        void el.offsetWidth;  // reinicia a animação do número
+        el.classList.add("pop");
+        sfx(shown === "Vai!" ? "go" : "count");
+      }
+      if (left <= 0) clearInterval(duel.countdownTimer);
+    }
+    tick();
+    duel.countdownTimer = setInterval(tick, 100);
+  }
+  function hideVersus() {
+    clearInterval(duel.countdownTimer);
+    $("duelVersus").hidden = true;
   }
 
   function startDuelTimer(seconds) {
@@ -321,14 +417,19 @@
     duel.answered = true;
     lockDuelAnswers();
     if (btn) btn.classList.add("picked");
-    duelStatus("Resposta enviada. Aguardando o oponente…");
+    duelStatus("Resposta enviada. Aguardando os outros jogadores…");
     socket.emit("duel:answer", { code: duel.code, round: duel.round, answer: answer });
   }
 
   function resetLobby() {
-    duel = { code: null, round: 0, timer: null, answered: false, finished: false };
+    clearInterval(duel.timer);
+    duel = { code: null, round: 0, timer: null, countdownTimer: null,
+      answered: false, finished: false, players: [], hostId: null };
+    hideDuelStage();
+    duelAlert("");
     $("roomCodeBox").hidden = true;
-    $("createRoomStatus").textContent = "Aguardando o oponente entrar…";
+    $("waitingPlayers").innerHTML = "";
+    $("createRoomStatus").textContent = "Aguardando o outro jogador entrar…";
     $("joinRoomStatus").textContent = "";
   }
 
@@ -340,33 +441,47 @@
       $("joinRoomStatus").textContent = data.message;
       duelStatus(data.message);
     });
-    s.on("duel:created", function (data) {
+    function showLobby(data) {
       duel.code = data.code;
       duel.finished = false;
       $("roomCodeBox").hidden = false;
       $("roomCodeText").textContent = data.code;
-      $("createRoomStatus").textContent = "Aguardando o oponente entrar com esse código…";
-    });
+      renderWaiting(data.players, data.host_id);
+      var iAmHost = currentUser && data.host_id === currentUser.id;
+      $("createRoomStatus").textContent = iAmHost
+        ? "Mande esse código para seus amigos. Quando todo mundo entrar, "
+          + "aperte Começar o jogo — abre em tela cheia para todos."
+        : "Você entrou na sala! Aguardando o anfitrião começar…";
+      sfx("tap");
+    }
+    s.on("duel:created", showLobby);
+    s.on("duel:lobby", showLobby);
     s.on("duel:starting", function (data) {
       duel.code = data.code;
       duel.finished = false;
       $("roomCodeBox").hidden = true;
-      showDuelStage();
       updateDuelScores(data.players);
-      duelStatus("Oponente encontrado! Melhor de " + data.total_rounds + " rodadas. Boa sorte!");
+      duelStatus("");
+      showVersus(data.players, data.total_rounds, data.countdown_seconds);
     });
     s.on("duel:question", function (data) {
       duel.code = data.code;
+      hideVersus();
       showDuelStage();
       updateDuelScores(data.players);
       duelStatus("");
       renderDuelQuestion(data.question, data.round, data.total_rounds, data.time_seconds, false);
     });
     s.on("duel:answer_ack", function () {
-      duelStatus("Resposta registrada ✓ Aguardando o oponente…");
+      duelStatus("Resposta registrada ✓ Aguardando os outros jogadores…");
     });
-    s.on("duel:opponent_answered", function () {
-      if (!duel.answered) duelStatus("O oponente já respondeu. Corre!");
+    s.on("duel:opponent_answered", function (data) {
+      if (!duel.answered) {
+        duelStatus(data.username + " já respondeu (" + data.answered + "/"
+          + data.total + "). Corre!");
+      } else {
+        duelStatus(data.answered + "/" + data.total + " já responderam…");
+      }
     });
     s.on("duel:round_result", function (data) {
       clearInterval(duel.timer);
@@ -378,15 +493,23 @@
       fb.innerHTML = "<h3>" + (ok ? "✓ Acertou!" : mine && mine.answered ? "✕ Não foi dessa vez." : "⏰ O tempo acabou!")
         + (ok ? '<span class="fb-pts">+' + fmt(mine.points) + " pts</span>" : "") + "</h3>"
         + '<p>Resposta certa: <span class="right-ans">' + esc(data.correct_answer.text) + "</span></p>"
-        + "<p>" + esc(data.correct_answer.explanation) + "</p>";
+        + "<p>" + esc(data.correct_answer.explanation) + "</p>"
+        + '<ol class="duel-ranking in-feedback">' + rankingHtml(data.players) + "</ol>";
+      sfx(ok ? "correct" : "wrong");
       duelStatus(data.round < data.total_rounds ? "Próxima rodada já vem…" : "Calculando o resultado final…");
     });
     s.on("duel:opponent_disconnected", function (data) {
-      duelStatus("⚠️ " + data.username + " caiu. Se não voltar em "
-        + Math.round(data.reconnect_seconds) + "s, você vence por WO.");
+      showDuelStage();
+      duelAlert(data.left
+        ? "⚠️ " + data.username + " desistiu. O jogo continua com quem ficou!"
+        : "⚠️ " + data.username + " caiu da sala. Se voltar em "
+          + Math.round(data.reconnect_seconds) + "s, continua jogando — "
+          + "o jogo não trava para os outros.");
+      duelStatus("");
     });
     s.on("duel:opponent_reconnected", function (data) {
-      duelStatus(data.username + " voltou para o duelo!");
+      duelAlert("");
+      duelStatus("✓ " + data.username + " voltou para o duelo!");
     });
     s.on("duel:state", function (data) {
       duel.code = data.code;
@@ -394,33 +517,46 @@
       if (data.status === "waiting") {
         $("roomCodeBox").hidden = false;
         $("roomCodeText").textContent = data.code;
-        $("createRoomStatus").textContent = "Sala restaurada. Aguardando o oponente…";
+        renderWaiting(data.players, data.host_id);
+        $("createRoomStatus").textContent = "Sala restaurada. Aguardando seus amigos entrarem…";
+      } else if (data.status === "starting") {
+        $("roomCodeBox").hidden = true;
+        showVersus(data.players, data.total_rounds, data.countdown_seconds);
       } else if (data.status === "playing" && data.question) {
+        hideVersus();
         showDuelStage();
         duelStatus("Você voltou! Rodada restaurada.");
         renderDuelQuestion(data.question, data.round, data.total_rounds,
           data.time_remaining, data.you_answered);
       } else if (data.status === "revealing") {
+        hideVersus();
         showDuelStage();
         duelStatus("Você voltou! Aguardando a próxima rodada…");
       }
     });
     s.on("duel:finished", function (data) {
       clearInterval(duel.timer);
+      hideVersus();
+      duelAlert("");
+      showDuelStage();
       duel.finished = true;
       updateDuelScores(data.players);
       var iWon = data.winner && currentUser && data.winner.id === currentUser.id;
       var xp = currentUser ? data.xp_gained[String(currentUser.id)] : 0;
       var fb = $("duelFeedback");
       fb.className = "feedback show " + (iWon ? "ok" : data.draw ? "ok" : "no");
-      fb.innerHTML = "<h3>" + (data.draw ? "🤝 Empate!"
-          : iWon ? "🏆 Você venceu o duelo!" : "O oponente levou essa.")
+      fb.innerHTML = "<h3>" + (data.draw ? "🤝 Empate no topo!"
+          : iWon ? "🏆 Você venceu!" : "🏆 " + esc(data.winner.username) + " venceu!")
         + (data.wo ? " (WO)" : "") + "</h3>"
+        + '<ol class="duel-ranking in-feedback">'
+        + rankingHtml((data.ranking || data.players).map(function (r) {
+            return { id: r.id, username: r.username, points: r.points, connected: true };
+          })) + "</ol>"
         + "<p>Você ganhou +" + fmt(xp) + " XP. Resultado salvo no perfil e no ranking.</p>"
         + '<div class="stage-actions"><button class="btn btn-primary" type="button" id="backLobbyBtn">Voltar ao lobby</button></div>';
       duelStatus("");
+      if (iWon) sfx("fanfare");
       $("backLobbyBtn").addEventListener("click", function () {
-        $("duelStage").hidden = true;
         resetLobby();
       });
       if (currentUser) {
@@ -433,6 +569,9 @@
     s.on("duel:left", function () { resetLobby(); });
   }
 
+  $("startDuelBtn").addEventListener("click", function () {
+    if (socket) socket.emit("duel:start");
+  });
   $("createRoomBtn").addEventListener("click", function () {
     var s = ensureSocket();
     if (s) s.emit("duel:create");
@@ -462,7 +601,6 @@
   $("duelStage").appendChild(actions);
   $("leaveDuelBtn").addEventListener("click", function () {
     if (socket && duel.code && !duel.finished) socket.emit("duel:leave");
-    $("duelStage").hidden = true;
     resetLobby();
   });
 

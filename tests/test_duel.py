@@ -33,6 +33,8 @@ def start_duel(app):
     assert sock_a.is_connected() and sock_b.is_connected()
     sock_a.emit("duel:create")
     created = wait_event(sock_a, "duel:created")
+    # sala de espera: o criador já sabe que entrou e está aguardando
+    assert [p["username"] for p in created["players"]] == ["jogadora"]
     return api_a, api_b, user_a, user_b, sock_a, sock_b, created["code"]
 
 
@@ -47,20 +49,35 @@ def test_full_duel_flow(app):
 
     # não pode duelar contra si mesmo nem entrar em sala inexistente
     sock_a.emit("duel:join", {"code": code})
-    assert "si mesmo" in wait_event(sock_a, "duel:error")["message"]
+    assert "já está nessa sala" in wait_event(sock_a, "duel:error")["message"]
     sock_b.emit("duel:join", {"code": "ZZZZZZ"})
     assert "não encontrada" in wait_event(sock_b, "duel:error")["message"]
 
     sock_b.emit("duel:join", {"code": code.lower()})  # código é case-insensitive
-    wait_event(sock_a, "duel:starting")
-    wait_event(sock_b, "duel:starting")
+    # sala de espera: todos veem quem entrou, em tempo real
+    lobby_a = wait_event(sock_a, "duel:lobby")
+    lobby_b = wait_event(sock_b, "duel:lobby")
+    for lobby in (lobby_a, lobby_b):
+        assert [p["username"] for p in lobby["players"]] == ["jogadora", "jogadorb"]
+        assert lobby["host_id"] == user_a["id"]
+    # só o anfitrião começa
+    sock_b.emit("duel:start")
+    assert "criou a sala" in wait_event(sock_b, "duel:error")["message"]
+    sock_a.emit("duel:start")
+    # todos são avisados de quem entrou, com tempo de popup/contagem
+    # antes de a 1ª pergunta (e o relógio dela) começar
+    starting_a = wait_event(sock_a, "duel:starting")
+    starting_b = wait_event(sock_b, "duel:starting")
+    for starting in (starting_a, starting_b):
+        assert {p["username"] for p in starting["players"]} == {"jogadora", "jogadorb"}
+        assert starting["countdown_seconds"] == app.config["DUEL_COUNTDOWN_SECONDS"]
 
-    # terceiro jogador não entra
+    # depois que começou, ninguém mais entra nessa partida
     api_c = ApiClient(app)
     api_c.register("jogadorc", "c@exemplo.com")
     sock_c = socket_client(app, api_c)
     sock_c.emit("duel:join", {"code": code})
-    assert "cheia" in wait_event(sock_c, "duel:error")["message"]
+    assert "já começou" in wait_event(sock_c, "duel:error")["message"]
     sock_c.disconnect()
 
     # 5 rodadas: A sempre acerta, B sempre erra
@@ -122,6 +139,7 @@ def test_round_timeout_and_leave_wo(make_app):
     app = make_app(DUEL_ROUND_SECONDS=0.3)
     api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
     sock_b.emit("duel:join", {"code": code})
+    sock_a.emit("duel:start")
     wait_event(sock_a, "duel:question")
     wait_event(sock_b, "duel:question")
 
@@ -141,6 +159,7 @@ def test_round_timeout_and_leave_wo(make_app):
 def test_disconnect_wo_after_reconnect_window(app):
     api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
     sock_b.emit("duel:join", {"code": code})
+    sock_a.emit("duel:start")
     wait_event(sock_a, "duel:question")
     wait_event(sock_b, "duel:question")
 
@@ -160,6 +179,7 @@ def test_reconnect_within_window_restores_duel(make_app):
     app = make_app(DUEL_RECONNECT_SECONDS=3.0)
     api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
     sock_b.emit("duel:join", {"code": code})
+    sock_a.emit("duel:start")
     wait_event(sock_a, "duel:question")
     payload_b = wait_event(sock_b, "duel:question")
 
@@ -192,6 +212,7 @@ def test_reconnect_within_window_restores_duel(make_app):
 def test_duel_draw_when_both_score_the_same(app):
     api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
     sock_b.emit("duel:join", {"code": code})
+    sock_a.emit("duel:start")
     for round_no in range(1, 6):
         question = FIXED_QUESTIONS[round_no - 1]
         payload_a = wait_event(sock_a, "duel:question")
@@ -207,3 +228,50 @@ def test_duel_draw_when_both_score_the_same(app):
     assert finished["winner"] is None
     assert api_a.get("/api/profile").get_json()["duels"]["draws"] == 1
     assert api_b.get("/api/profile").get_json()["duels"]["draws"] == 1
+
+
+def test_multiplayer_room_with_three_players(app):
+    """Sala com vários amigos: espera lista todos, anfitrião começa,
+    todos respondem à mesma pergunta e o pódio classifica todo mundo."""
+    api_a, api_b, user_a, user_b, sock_a, sock_b, code = start_duel(app)
+    api_c = ApiClient(app)
+    user_c = api_c.register("jogadorc", "c@exemplo.com")
+    sock_c = socket_client(app, api_c)
+    sock_b.emit("duel:join", {"code": code})
+    wait_event(sock_a, "duel:lobby")
+    sock_c.emit("duel:join", {"code": code})
+    lobby = wait_event(sock_a, "duel:lobby")
+    assert [p["username"] for p in lobby["players"]] == ["jogadora", "jogadorb", "jogadorc"]
+
+    sock_a.emit("duel:start")
+    for sock in (sock_a, sock_b, sock_c):
+        starting = wait_event(sock, "duel:starting")
+        assert len(starting["players"]) == 3
+
+    # A acerta tudo, B erra tudo, C cai na 1ª rodada (não trava os outros)
+    for round_no in range(1, 6):
+        question = FIXED_QUESTIONS[round_no - 1]
+        payloads = [wait_event(sock, "duel:question")
+                    for sock in (sock_a, sock_b, sock_c)] if round_no == 1 else \
+                   [wait_event(sock_a, "duel:question"),
+                    wait_event(sock_b, "duel:question")]
+        assert len({p["question"]["q"] for p in payloads}) == 1
+        sock_a.emit("duel:answer", {"round": round_no,
+                                    "answer": correct_answer(question, payloads[0])})
+        if round_no == 1:
+            sock_c.disconnect()  # cai sem responder: rodada anda sem ele
+        sock_b.emit("duel:answer", {"round": round_no,
+                                    "answer": wrong_answer(question, payloads[1])})
+        result = wait_event(sock_a, "duel:round_result")
+        assert result["results"][str(user_a["id"])]["correct"] is True
+        assert result["results"][str(user_c["id"])]["answered"] is False
+
+    finished = wait_event(sock_a, "duel:finished")
+    assert finished["winner"]["username"] == "jogadora"
+    assert [r["username"] for r in finished["ranking"]][0] == "jogadora"
+    assert {r["username"] for r in finished["ranking"]} == {"jogadora", "jogadorb", "jogadorc"}
+    # resultado salvo para todos
+    assert api_a.get("/api/profile").get_json()["duels"]["wins"] == 1
+    assert api_b.get("/api/profile").get_json()["duels"] == {
+        "played": 1, "wins": 0, "draws": 0, "losses": 1}
+    assert api_c.get("/api/profile").get_json()["duels"]["played"] == 1

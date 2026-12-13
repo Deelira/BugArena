@@ -109,3 +109,21 @@ class DuelMatch(db.Model):
     rounds_played = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
     finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class DuelParticipant(db.Model):
+    """Um jogador dentro de uma partida online (sala com vários amigos).
+
+    A tabela antiga duel_matches guarda os dois primeiros para compatibilidade;
+    o resultado de TODOS os participantes fica aqui (pontos, XP e posição)."""
+
+    __tablename__ = "duel_participants"
+
+    id = db.Column(db.Integer, primary_key=True)
+    match_id = db.Column(db.Integer, db.ForeignKey("duel_matches.id"),
+                         nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    points = db.Column(db.Integer, nullable=False, default=0)
+    xp_gained = db.Column(db.Integer, nullable=False, default=0)
+    position = db.Column(db.Integer, nullable=False, default=1)
+    is_winner = db.Column(db.Boolean, nullable=False, default=False)
