@@ -12,7 +12,9 @@ from flask import Blueprint, jsonify, render_template, request
 from sqlalchemy import func, or_
 
 from .auth import admin_required, current_user, erro
-from .models import DuelMatch, DuelParticipant, Feedback, Score, User, db
+from .learning import admin_report
+from .models import (AnswerLog, Challenge, ChallengeAttempt, ChallengeEntry,
+                     DuelMatch, DuelParticipant, Feedback, Score, User, db)
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -119,6 +121,8 @@ def overview():
         "users_who_played": len(played),
         "solo_matches": Score.query.count(),
         "duel_matches": DuelMatch.query.count(),
+        "challenges": Challenge.query.count(),
+        "challenge_entries": ChallengeEntry.query.count(),
         "admins": User.query.filter_by(is_admin=True).count(),
         "inactive_users": User.query.filter_by(is_active=False).count(),
         "feedback_count": feedback_count or 0,
@@ -257,6 +261,9 @@ def reset_stats(user_id):
     # zera XP e apaga o histórico solo + participações em duelos da conta
     # (as partidas dos outros jogadores continuam existindo)
     Feedback.query.filter_by(user_id=user.id).delete()
+    AnswerLog.query.filter_by(user_id=user.id).delete()
+    ChallengeAttempt.query.filter_by(user_id=user.id).delete()
+    ChallengeEntry.query.filter_by(user_id=user.id).delete()
     Score.query.filter_by(user_id=user.id).delete()
     DuelParticipant.query.filter_by(user_id=user.id).delete()
     user.xp_total = 0
@@ -286,6 +293,21 @@ def delete_user(user_id):
         DuelMatch.query.filter(DuelMatch.id.in_(match_ids)).delete(
             synchronize_session=False)
     Feedback.query.filter_by(user_id=user.id).delete()
+    AnswerLog.query.filter_by(user_id=user.id).delete()
+    # desafios criados pela conta saem com tentativas/resultados deles
+    own_challenges = [c.id for c in
+                      Challenge.query.filter_by(creator_id=user.id).all()]
+    if own_challenges:
+        ChallengeAttempt.query.filter(
+            ChallengeAttempt.challenge_id.in_(own_challenges)).delete(
+            synchronize_session=False)
+        ChallengeEntry.query.filter(
+            ChallengeEntry.challenge_id.in_(own_challenges)).delete(
+            synchronize_session=False)
+        Challenge.query.filter(Challenge.id.in_(own_challenges)).delete(
+            synchronize_session=False)
+    ChallengeAttempt.query.filter_by(user_id=user.id).delete()
+    ChallengeEntry.query.filter_by(user_id=user.id).delete()
     DuelParticipant.query.filter_by(user_id=user.id).delete()
     Score.query.filter_by(user_id=user.id).delete()
     db.session.delete(user)
@@ -330,3 +352,11 @@ def delete_feedback(feedback_id):
     db.session.delete(feedback)
     db.session.commit()
     return jsonify({"ok": True, "deleted_id": feedback_id})
+
+
+@admin_bp.get("/api/admin/report")
+@admin_required
+def performance_report():
+    """Desempenho de todos os jogadores por assunto/trilha/período:
+    onde a turma está travando, para o dono enxergar de uma vez."""
+    return jsonify({"report": admin_report()})

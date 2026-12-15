@@ -250,7 +250,8 @@ var MODES = {
   complete: { name:"Complete o Código", types:["fill"],            rounds:8, time:75 },
   bug:      { name:"Ache o Bug",        types:["bug"],             rounds:8, time:60 },
   duelo:    { name:"Duelo de Código",   types:["mc","fill","bug"], rounds:5, time:60 },
-  maratona: { name:"Maratona de Férias",types:["mc","fill","bug"], rounds:20, time:60, faculty:true }
+  maratona: { name:"Maratona de Férias",types:["mc","fill","bug"], rounds:20, time:60, faculty:true },
+  revisao:  { name:"Revisão dos erros", types:["mc","fill","bug"], rounds:20, time:75, review:true }
 };
 /* símbolos próprios da arena: tokens de código, um por alternativa */
 var SHAPES = ["&lt;/&gt;", "{ }", "=&gt;", "[ ]"];
@@ -412,10 +413,35 @@ function startGame(mode){
   runCountdown(function(){ renderQuestion(); });
 }
 
+/* refazer só o que errou, com explicação a cada resposta (sem XP:
+   revisão é treino; o relatório guarda o que já foi corrigido) */
+function startReview(questions){
+  if(!questions || !questions.length) return;
+  state.mode = "revisao";
+  state.reviewQueue = questions.slice();
+  state.queue = shuffle(questions);
+  state.idx = 0; state.score = 0; state.streak = 0; state.bestStreak = 0;
+  state.correct = 0; state.mistakes = []; state.results = []; state.answered = [];
+  state.matchId = "revisao-" + Date.now();
+  state.youPts = 0; state.botPts = 0;
+  $("stageMode").textContent = "Revisão dos erros · " + state.queue.length
+    + (state.queue.length === 1 ? " pergunta" : " perguntas");
+  $("duelBoard").classList.remove("show");
+  $("hudScore").textContent = "0";
+  $("streakPill").hidden = true;
+  $("resultsArea").classList.remove("show");
+  $("playArea").style.display = "";
+  $("stage").classList.add("open");
+  buildSegs();
+  $("stage").scrollIntoView({behavior: reducedMotion ? "auto" : "smooth", block:"start"});
+  runCountdown(function(){ renderQuestion(); });
+}
+
 function runCountdown(done){
   var overlay = $("countdown"), num = $("countNum"), label = $("countLabel");
   var steps = ["3","2","1","VALENDO!"];
   label.textContent = state.mode === "duelo" ? "Você contra o B.U.G. — boa sorte!"
+    : state.mode === "revisao" ? "Só o que você errou. Sem pressa, com explicação."
     : state.mode === "maratona" ? "20 perguntas, 4 períodos. Respira e vai!" : "Prepare-se…";
   overlay.classList.add("show");
   var i = 0;
@@ -623,7 +649,7 @@ function resolve(q, ok, timeoutMsg){
   state.timeLeft = Math.max(0, state.timeTotal - (Date.now() - state.roundStartedAt) / 1000);
   if(timeoutMsg) markAnswers(q, null);
   state.results.push(ok);
-  state.answered.push({ t:q.t, ok:ok });
+  state.answered.push({ t:q.t, ok:ok, i:BANK.indexOf(q) });
   paintSegs();
 
   var gained = 0;
@@ -691,7 +717,8 @@ function endGame(quit){
   stopTimers();
   var played = state.correct + state.mistakes.length;
   var acc = played ? Math.round(100 * state.correct / played) : 0;
-  var xpGain = Math.round(state.score / 10);
+  var isReview = state.mode === "revisao";
+  var xpGain = isReview ? 0 : Math.round(state.score / 10);
   xpTotal += xpGain; updateXp();
 
   var title, sub, won = false;
@@ -702,6 +729,11 @@ function endGame(quit){
       sub = "Placar " + state.youPts + " × " + state.botPts + ". Revisa os erros abaixo e tenta de novo — é assim que se aprende."; }
     else { title = "Empate técnico.";
       sub = "Placar " + state.youPts + " × " + state.botPts + ". Ninguém piscou primeiro."; }
+  } else if(isReview){
+    won = state.mistakes.length === 0;
+    title = won ? "Erros corrigidos!" : "Quase lá — sobrou " + state.mistakes.length + ".";
+    sub = won ? "Você refez tudo o que tinha errado e acertou. É assim que o conteúdo fixa."
+      : "Refaz só os que sobraram, lendo a explicação com calma. Na próxima eles caem.";
   } else {
     won = acc >= 80;
     title = acc >= 80 ? "Mandou muito bem!" : acc >= 50 ? "Bom caminho!" : "Todo mundo começa assim.";
@@ -725,7 +757,11 @@ function endGame(quit){
     + '<p class="save-status" id="saveStatus" aria-live="polite"></p>'
     + '<div id="soloFeedbackBox"></div>'
     + '<div class="stage-actions">'
-    + '<button class="btn btn-primary" type="button" id="againBtn">Jogar de novo ▸</button>'
+    + (state.mistakes.length
+        ? '<button class="btn btn-gold" type="button" id="reviewMistakesBtn">🔁 Refazer só o que errei ('
+          + state.mistakes.length + ")</button>" : "")
+    + '<button class="btn btn-primary" type="button" id="againBtn">'
+    + (isReview ? "Refazer a revisão ▸" : "Jogar de novo ▸") + "</button>"
     + '<button class="btn btn-ghost" type="button" id="menuBtn">Trocar de modo</button>'
     + "</div>";
 
@@ -763,7 +799,7 @@ function endGame(quit){
   area.classList.add("show");
   paintSegs();
   /* versão online: salva o resultado uma vez (visitante joga sem salvar) */
-  if(!quit && played > 0 && window.BugArenaOnline){
+  if(!quit && !isReview && played > 0 && window.BugArenaOnline){
     var breakdown = {};
     state.answered.forEach(function(x){
       breakdown[x.t] = breakdown[x.t] || { correct:0, total:0 };
@@ -772,7 +808,8 @@ function endGame(quit){
     window.BugArenaOnline.saveSoloResult({
       client_match_id: state.matchId, mode: state.mode, score: state.score,
       correct: state.correct, total: played, best_streak: state.bestStreak,
-      trail_breakdown: breakdown
+      trail_breakdown: breakdown,
+      answers: state.answered.map(function(x){ return { i:x.i, ok:x.ok }; })
     });
   }
 
@@ -790,7 +827,18 @@ function endGame(quit){
   }
   if(won){ sfx("fanfare"); confettiBurst(true); }
 
-  $("againBtn").addEventListener("click",function(){ ensureAudio(); startGame(state.mode); });
+  var reviewBtn = $("reviewMistakesBtn");
+  if(reviewBtn){
+    var mistakesSnapshot = state.mistakes.slice();
+    reviewBtn.addEventListener("click",function(){
+      ensureAudio(); sfx("tap"); startReview(mistakesSnapshot);
+    });
+  }
+  $("againBtn").addEventListener("click",function(){
+    ensureAudio();
+    if(state.mode === "revisao") startReview(state.reviewQueue || state.queue);
+    else startGame(state.mode);
+  });
   $("menuBtn").addEventListener("click",function(){
     sfx("tap");
     $("stage").classList.remove("open");

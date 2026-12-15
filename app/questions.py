@@ -15,6 +15,7 @@ Formato de cada desafio (igual ao do front-end solo):
     lines  linhas clicáveis (bug)     accept  respostas aceitas (fill)
     hint   dica (opcional)            exp  explicação pós-resposta
 """
+import hashlib
 import json
 import random
 import re
@@ -75,6 +76,26 @@ def _validate_bank(bank):
 
 
 BANK = _load_bank()
+
+
+def question_id(question):
+    """Identificador estável da pergunta (não depende da posição no banco):
+    impressão digital do enunciado + código/linhas. É o que o registro de
+    respostas guarda para o relatório e a revisão acharem a pergunta depois,
+    mesmo se o banco for regenerado em outra ordem."""
+    seed = "|".join([
+        question.get("t", ""), question.get("s") or "", question["q"],
+        question.get("code") or "", "\n".join(question.get("lines") or []),
+    ])
+    return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
+
+
+BY_ID = {question_id(q): q for q in BANK}
+assert len(BY_ID) == len(BANK), "perguntas duplicadas no banco"
+
+
+def question_by_id(qid):
+    return BY_ID.get(qid)
 
 
 # Categorias que o anfitrião pode escolher para a partida:
@@ -164,6 +185,7 @@ def public_question(question, presented_opts=None):
     """Versão segura para enviar ao cliente ANTES da resposta:
     sem índice da certa, sem respostas aceitas, sem explicação e sem dica."""
     data = {
+        "id": question_id(question),
         "type": question["type"],
         "q": question["q"],
         "trail": question["t"],

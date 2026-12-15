@@ -28,12 +28,14 @@ from flask import request, session
 from flask_socketio import join_room
 
 from .api import xp_from_points
+from .learning import log_answer
 from .models import DuelMatch, DuelParticipant, User, db
 from .questions import (category_label, category_options, check_answer,
                         correct_answer_payload, public_question,
                         questions_for_category, sample_duel_questions)
 
 CODE_ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in "ILO01")
+TEAM_NAMES = {0: "Time Bug", 1: "Time Arena"}
 
 
 @dataclass
@@ -43,6 +45,7 @@ class Player:
     sid: str = None
     connected: bool = True
     points: int = 0
+    team: int = None  # modo equipes: 0 = Time Bug, 1 = Time Arena
     left: bool = False  # desistiu no meio: não trava a sala dos outros
     disconnect_token: int = 0  # invalida o timer de WO ao reconectar
 
@@ -55,6 +58,7 @@ class Room:
     status: str = "waiting"  # waiting | starting | playing | revealing | finished
     total_rounds: int = 5  # escolhido pelo anfitrião: 5, 10, 15 ou 20
     category: str = "todas"  # todas | trilha | período | "p3:Cadeira"
+    team_mode: bool = False  # equipes: placar somado por time
     last_ranking: list = None  # pódio da partida anterior (revanche)
     last_match_id: int = None
     effective_rounds: int = 5
@@ -81,8 +85,24 @@ class Room:
 
     def players_payload(self):
         return [{"id": p.user_id, "username": p.username, "points": p.points,
-                 "connected": p.connected, "host": p.user_id == self.host_id}
+                 "connected": p.connected, "host": p.user_id == self.host_id,
+                 "team": p.team if self.team_mode else None}
                 for p in self.players.values()]
+
+    def team_scores(self):
+        """Placar somado de cada time (modo equipes)."""
+        if not self.team_mode:
+            return None
+        scores = []
+        for team in (0, 1):
+            members = [p for p in self.players.values() if p.team == team]
+            scores.append({
+                "team": team, "name": TEAM_NAMES[team],
+                "points": sum(p.points for p in members),
+                "members": [{"id": p.user_id, "username": p.username,
+                             "points": p.points} for p in members],
+            })
+        return scores
 
     def active_players(self):
         return [p for p in self.players.values() if p.connected and not p.left]
@@ -140,6 +160,8 @@ class DuelManager:
                 "category": room.category,
                 "category_label": category_label(room.category),
                 "category_available": available,
+                "team_mode": room.team_mode,
+                "team_scores": room.team_scores(),
                 "last_ranking": room.last_ranking,
                 "last_match_id": room.last_match_id}
 
@@ -157,12 +179,48 @@ class DuelManager:
                 if rounds not in (5, 10, 15, 20):
                     return self._error(sid, "Escolha 5, 10, 15 ou 20 perguntas.")
                 room.total_rounds = rounds
+            team_mode = data.get("team_mode")
+            if team_mode is not None:
+                if not isinstance(team_mode, bool):
+                    return self._error(sid, "Modo de jogo inválido.")
+                room.team_mode = team_mode
+                if team_mode:
+                    self._auto_assign_teams(room)
+                else:
+                    for player in room.players.values():
+                        player.team = None
             category = data.get("category")
             if category is not None:
                 valid = {o["id"] for o in category_options()}
                 if category not in valid:
                     return self._error(sid, "Categoria inválida.")
                 room.category = category
+            self._emit_room(room, "duel:lobby", self._lobby_payload(room))
+
+    def _auto_assign_teams(self, room):
+        """Quem ainda não escolheu time entra no time com menos gente
+        (empate: alterna), para a sala nunca ficar com um time vazio
+        por esquecimento. Quem escolheu, fica onde escolheu."""
+        for player in room.players.values():
+            if player.team in (0, 1):
+                continue
+            counts = {t: sum(1 for p in room.players.values() if p.team == t)
+                      for t in (0, 1)}
+            player.team = 0 if counts[0] <= counts[1] else 1
+
+    def set_team(self, user, sid, data):
+        """Jogador escolhe o próprio time na sala de espera."""
+        data = data if isinstance(data, dict) else {}
+        with self.lock:
+            room = self._room_of(user.id)
+            if room is None or room.status != "waiting":
+                return self._error(sid, "Só dá para trocar de time antes de começar.")
+            if not room.team_mode:
+                return self._error(sid, "Esta sala está no modo individual.")
+            team = data.get("team")
+            if team not in (0, 1):
+                return self._error(sid, "Escolha o Time Bug ou o Time Arena.")
+            room.players[user.id].team = team
             self._emit_room(room, "duel:lobby", self._lobby_payload(room))
 
     def start_by_host(self, user, sid):
@@ -174,6 +232,13 @@ class DuelManager:
                 return self._error(sid, "Só quem criou a sala pode começar o jogo.")
             if len(room.active_players()) < 2:
                 return self._error(sid, "Espere pelo menos um amigo entrar para começar.")
+            if room.team_mode:
+                self._auto_assign_teams(room)
+                teams = {p.team for p in room.active_players()}
+                if teams != {0, 1}:
+                    return self._error(
+                        sid, "Modo equipes: precisa de pelo menos um jogador "
+                             "no Time Bug e um no Time Arena para começar.")
             self._start_duel(room)
 
     # ---------- entrada / saída ----------
@@ -207,6 +272,8 @@ class DuelManager:
                 return self._error(sid, "Você já está em outra sala. Termine ela antes de entrar em outra.")
             room.players[user.id] = Player(user_id=user.id, username=user.username, sid=sid)
             self.user_room[user.id] = room.code
+            if room.team_mode:
+                self._auto_assign_teams(room)
             join_room(room.code, sid=sid)
             # todo mundo na sala vê, na hora, quem acabou de entrar
             self._emit_room(room, "duel:lobby", self._lobby_payload(room))
@@ -345,6 +412,8 @@ class DuelManager:
             "category": room.category,
             "category_label": category_label(room.category),
             "requested_rounds": room.total_rounds,
+            "team_mode": room.team_mode,
+            "team_scores": room.team_scores(),
         })
         self.socketio.start_background_task(self._countdown_watchdog, room.code, token)
 
@@ -374,6 +443,8 @@ class DuelManager:
             "time_seconds": self.round_seconds,
             "question": public_question(question, room.presented_opts),
             "players": room.players_payload(),
+            "team_mode": room.team_mode,
+            "team_scores": room.team_scores(),
         })
         self.socketio.start_background_task(self._round_watchdog, room.code, token)
 
@@ -434,6 +505,17 @@ class DuelManager:
             self._resolve_round(room)
 
     def _resolve_round(self, room):
+        # registra a resposta de cada um (relatório + revisão dos erros);
+        # quem não respondeu entra como erro, igual ao placar da rodada
+        question_now = room.current_question
+        if question_now is not None:
+            with self.app.app_context():
+                for player in room.players.values():
+                    given = room.answers.get(player.user_id)
+                    log_answer(player.user_id, question_now, "duel",
+                               bool(given and given["correct"]),
+                               points=given["points"] if given else 0)
+                db.session.commit()
         room.status = "revealing"
         room.round_token += 1
         token = room.round_token
@@ -456,6 +538,8 @@ class DuelManager:
             "correct_answer": correct_answer_payload(question, room.presented_opts),
             "results": results,
             "players": room.players_payload(),
+            "team_mode": room.team_mode,
+            "team_scores": room.team_scores(),
             "reveal_seconds": self.reveal_seconds,
         })
         self.socketio.start_background_task(self._next_round_watchdog, room.code, token)
@@ -478,13 +562,27 @@ class DuelManager:
         room.status = "finished"
         room.round_token += 1
         players = list(room.players.values())
-        if winner_id == "by_points":
+        winning_team = None
+        if room.team_mode and winner_id == "by_points":
+            totals = {t["team"]: t["points"] for t in room.team_scores()}
+            if totals[0] != totals[1]:
+                winning_team = 0 if totals[0] > totals[1] else 1
+                champions = [p for p in players if p.team == winning_team]
+                winner_id = max(champions, key=lambda p: p.points).user_id
+            else:
+                winner_id = None  # empate entre os times
+        elif winner_id == "by_points":
             top = max((p.points for p in players), default=0)
             leaders = [p for p in players if p.points == top]
             winner_id = leaders[0].user_id if len(leaders) == 1 else None
+        if room.team_mode and winning_team is None and winner_id is not None:
+            # WO: o time de quem ficou leva
+            survivor = next((p for p in players if p.user_id == winner_id), None)
+            winning_team = survivor.team if survivor else None
         rounds_played = room.round_index + (1 if room.answers else 0) if not wo else room.round_index
         xp_by_user = {p.user_id: xp_from_points(p.points) for p in players}
-        match_id = self._save_result(room, players, winner_id, wo, rounds_played, xp_by_user)
+        match_id = self._save_result(room, players, winner_id, wo, rounds_played,
+                                     xp_by_user, winning_team=winning_team)
         winner = next((p for p in players if p.user_id == winner_id), None)
         ranking = self._ranking_payload(room, xp_by_user)
         room.last_ranking = ranking
@@ -495,6 +593,10 @@ class DuelManager:
             "draw": winner_id is None,
             "winner": {"id": winner.user_id, "username": winner.username} if winner else None,
             "players": room.players_payload(),
+            "team_mode": room.team_mode,
+            "team_scores": room.team_scores(),
+            "winning_team": winning_team,
+            "winning_team_name": TEAM_NAMES.get(winning_team),
             "ranking": ranking,
             "xp_gained": {str(uid): xp for uid, xp in xp_by_user.items()},
             "match_id": match_id,  # para o feedback de fim de partida
@@ -532,10 +634,12 @@ class DuelManager:
             position = 1 + sum(1 for p in ordered if p.points > player.points)
             ranking.append({"id": player.user_id, "username": player.username,
                             "points": player.points, "position": position,
+                            "team": player.team if room.team_mode else None,
                             "xp_gained": (xp_by_user or {}).get(player.user_id, 0)})
         return ranking
 
-    def _save_result(self, room, players, winner_id, wo, rounds_played, xp_by_user):
+    def _save_result(self, room, players, winner_id, wo, rounds_played, xp_by_user,
+                     winning_team=None):
         """Grava histórico + XP de todos os participantes, uma única vez."""
         if room.saved or len(players) < 2:
             return None
@@ -547,15 +651,18 @@ class DuelManager:
                 points1=players[0].points, points2=players[1].points,
                 xp1=xp_by_user[players[0].user_id], xp2=xp_by_user[players[1].user_id],
                 winner_id=winner_id, wo=wo, rounds_played=rounds_played,
+                team_mode=room.team_mode, winning_team=winning_team,
                 finished_at=datetime.now(timezone.utc),
             )
             db.session.add(match)
             db.session.flush()
             for entry in self._ranking_payload(room, xp_by_user):
+                won = (entry["team"] == winning_team) if room.team_mode \
+                    and winning_team is not None else entry["id"] == winner_id
                 db.session.add(DuelParticipant(
                     match_id=match.id, user_id=entry["id"], points=entry["points"],
                     xp_gained=entry["xp_gained"], position=entry["position"],
-                    is_winner=entry["id"] == winner_id))
+                    is_winner=won, team=entry["team"]))
             for player in players:
                 user = db.session.get(User, player.user_id)
                 if user:
@@ -575,6 +682,8 @@ class DuelManager:
             "category": room.category,
             "category_label": category_label(room.category),
             "players": room.players_payload(),
+            "team_mode": room.team_mode,
+            "team_scores": room.team_scores(),
             "you_id": user_id,
             "you_answered": user_id in room.answers,
             "opponent_answered": any(uid != user_id for uid in room.answers),
@@ -631,6 +740,12 @@ def register_socket_handlers(socketio, app):
         user = logged_user()
         if user and user.is_active:
             manager.set_config(user, request.sid, data)
+
+    @socketio.on("duel:team")
+    def on_team(data=None):
+        user = logged_user()
+        if user:
+            manager.set_team(user, request.sid, data)
 
     @socketio.on("duel:start")
     def on_start():

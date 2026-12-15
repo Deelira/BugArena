@@ -248,3 +248,97 @@ body.duel-open{overflow:hidden}
 .reveal-bar span{display:block;height:100%;width:100%;background:#ffd23f;
   transform-origin:left;animation:revealShrink linear forwards}
 @keyframes revealShrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+
+/* ----- nicho quiz: desempenho, revisão, equipes, desafio -----
+   Mesma identidade da arena: violeta profundo, dourado, marca </> e
+   as cores vibrantes das respostas. Nada de cartão genérico. */
+.arena-panel{isolation:isolate}
+.panel-mark{position:absolute;top:18px;right:24px;font-size:2.6rem;font-weight:600;
+  color:rgba(255,210,63,.28);z-index:-1;line-height:1}
+.arena-panel h2{color:#fff}
+.report-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:24px}
+@media(max-width:760px){.report-grid{grid-template-columns:repeat(2,1fr)}}
+.report-stat{background:rgba(0,0,0,.28);border:2px solid rgba(255,210,63,.45);
+  border-radius:18px;padding:16px 10px;text-align:center}
+.report-stat b{display:block;font-family:"Baloo 2",sans-serif;font-size:1.9rem;
+  line-height:1.1;color:#ffd23f}
+.report-stat span{font-size:.82rem;font-weight:900;color:#e4d9ff}
+.report-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+@media(max-width:820px){.report-cols{grid-template-columns:1fr}}
+.report-card{background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.22);
+  border-radius:20px;padding:20px}
+.report-card h3{font-size:1.2rem;margin-bottom:14px;color:#fff}
+.report-card .bd-row{grid-template-columns:minmax(96px,150px) minmax(0,1fr) 76px;
+  color:#fff;font-weight:900}
+.report-card .bd-track{background:rgba(0,0,0,.35)}
+.report-card .bd-val{color:#ffe9a8}
+.report-tip{margin-top:16px;background:rgba(255,210,63,.16);
+  border:2px solid rgba(255,210,63,.55);border-radius:16px;padding:15px 17px;
+  font-weight:800;color:#fff7d6}
+.report-empty{font-weight:800;color:#e4d9ff;margin-top:18px}
+.review-box{margin-top:22px;background:rgba(0,0,0,.28);
+  border:2px solid rgba(255,255,255,.25);border-radius:20px;padding:20px}
+.review-box[hidden]{display:none}
+.review-box h3{font-size:1.3rem;color:#ffd23f}
+.review-box p{font-weight:700;color:#e4d9ff;margin-top:6px}
+.review-box .q-card{margin-top:16px}
+.review-box .answers{margin-top:14px}
+.review-box .fill-row{margin-top:14px}
+.review-progress{font-weight:900;color:#ffe9a8;margin-top:14px}
+
+/* equipes */
+.team-pick{flex-basis:100%;margin-top:14px;background:rgba(0,0,0,.25);
+  border:2px solid rgba(255,255,255,.2);border-radius:16px;padding:15px}
+.team-pick[hidden]{display:none}
+.team-pick p{font-weight:900;color:#e4d9ff}
+.team-pick-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+@media(max-width:480px){.team-pick-btns{grid-template-columns:1fr}}
+.team-btn{color:#fff;font-weight:900;padding:14px;border:3px solid transparent}
+.team-bug{background:var(--red);box-shadow:0 4px 0 var(--red-d)}
+.team-arena{background:var(--blue);box-shadow:0 4px 0 var(--blue-d)}
+.team-btn.picked{border-color:#ffd23f;outline:3px solid rgba(255,210,63,.5)}
+.team-scores{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.team-score{border-radius:16px;padding:13px 15px;color:#fff;border:2px solid rgba(255,255,255,.3)}
+.team-score.t0{background:linear-gradient(140deg,var(--red),var(--red-d))}
+.team-score.t1{background:linear-gradient(140deg,var(--blue),var(--blue-d))}
+.team-score b{font-family:"Baloo 2",sans-serif;font-size:1.12rem;display:block}
+.team-score strong{font-family:"Baloo 2",sans-serif;font-size:1.7rem;color:#ffd23f}
+.team-score small{display:block;font-weight:800;opacity:.92;overflow-wrap:anywhere}
+.team-badge{display:inline-block;border-radius:999px;padding:1px 10px;font-size:.78rem;
+  font-weight:900;color:#fff;margin-left:6px;vertical-align:middle}
+.team-badge.t0{background:var(--red)}
+.team-badge.t1{background:var(--blue)}
+
+/* desafio assíncrono */
+.challenge-form{display:grid;gap:12px}
+.challenge-form label{font-weight:900;color:#e4d9ff;font-size:.93rem}
+.challenge-form input,.challenge-form select{display:block;width:100%;margin-top:6px;
+  padding:12px;border-radius:12px;border:2px solid rgba(255,255,255,.35);
+  background:rgba(0,0,0,.35);color:#fff;font:inherit;font-weight:800;min-height:48px}
+.challenge-form input::placeholder{color:#c9bdea}
+.challenge-detail{margin-top:16px;background:rgba(0,0,0,.28);border-radius:16px;
+  padding:16px;border:2px solid rgba(255,210,63,.45)}
+.challenge-detail h4{font-family:"Baloo 2",sans-serif;font-size:1.25rem;color:#ffd23f}
+.challenge-detail p{color:#e4d9ff;font-weight:700;margin-top:5px}
+.challenge-detail .stage-actions{justify-content:flex-start;flex-wrap:wrap}
+.my-challenges{margin-top:22px;display:grid;gap:12px}
+.my-challenges h3{color:#ffd23f;font-size:1.25rem}
+.challenge-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.22);
+  border-radius:16px;padding:14px 16px;color:#fff;font-weight:800}
+.challenge-row .grow{flex:1 1 200px;overflow-wrap:anywhere}
+.challenge-row small{display:block;color:#d9ccff;font-weight:700}
+.challenge-code{font-family:"IBM Plex Mono",monospace;font-weight:600;color:#ffd23f;
+  letter-spacing:.14em}
+@media(max-width:480px){
+  .report-card{padding:16px 14px}
+  .report-card .bd-row{grid-template-columns:minmax(84px,118px) minmax(0,1fr) 68px;gap:8px}
+  .team-scores{grid-template-columns:1fr 1fr;gap:8px}
+  .team-score strong{font-size:1.35rem}
+  .panel-mark{font-size:1.9rem;top:14px;right:16px}
+}
+/* correções da conferência em 390px */
+.waiting-players li{flex-wrap:wrap}
+.team-badge{white-space:nowrap}
+.review-box .q-card p,.review-box .q-text{color:var(--on-light)}
+.review-box .q-meta .tag{color:var(--violet-deep)}

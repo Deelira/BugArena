@@ -18,6 +18,8 @@
     pendingLobby: null, myAnswer: null };
   var duelCategories = null;
   var pendingInviteCode = null;  // código vindo do link de convite (?sala=)
+  var pendingChallengeCode = null;  // código vindo do link (?desafio=)
+  var TEAM_NAMES = { 0: "Time Bug", 1: "Time Arena" };
 
   function sfx(name) { if (window.BugArenaSfx) window.BugArenaSfx(name); }
   function opponentOf(players) {
@@ -93,6 +95,14 @@
     renderAuth();
     closeAuth();
     loadRanking();
+    loadReport();
+    loadMyChallenges();
+    loadChallengeCategories();
+    if (pendingChallengeCode) {
+      var challengeCode = pendingChallengeCode;
+      pendingChallengeCode = null;
+      showChallenge(challengeCode);
+    }
     if (pendingInviteCode) {
       var code = pendingInviteCode;
       pendingInviteCode = null;
@@ -155,7 +165,14 @@
         + "<div><b>" + p.duels.draws + "</b><span>empates</span></div></div>"
         + (trails ? "<h3>Desempenho por trilha/período</h3>" + trails : "")
         + (recent ? "<h3 style='margin-top:16px'>Últimas partidas solo</h3>"
-          + '<ul class="recent-scores">' + recent + "</ul>" : "");
+          + '<ul class="recent-scores">' + recent + "</ul>" : "")
+        + '<button class="btn btn-primary btn-block" type="button" id="profileReportBtn">'
+        + "📊 Ver desempenho por assunto e revisar erros</button>";
+      $("profileReportBtn").addEventListener("click", function () {
+        $("profileModal").hidden = true;
+        loadReport();
+        document.getElementById("desempenho").scrollIntoView({ behavior: "smooth" });
+      });
     }).catch(function (err) {
       $("profileContent").innerHTML = "<p>" + esc(err.message) + "</p>";
     });
@@ -169,6 +186,8 @@
       $("profileModal").hidden = true;
       renderAuth();
       loadRanking();
+      loadReport();
+      if ($("myChallenges")) $("myChallenges").innerHTML = "";
     });
   });
 
@@ -189,6 +208,7 @@
         ? "Resultado já estava salvo. XP total: " + fmt(data.xp_total) + "."
         : "✓ Resultado salvo! +" + fmt(data.xp_gained) + " XP (total " + fmt(data.xp_total) + ").";
       loadRanking();
+      loadReport();
       if (data.score && data.score.id) {
         wireFeedbackBox($("soloFeedbackBox"), { score_id: data.score.id });
       }
@@ -326,13 +346,16 @@
         duelCategories.forEach(function (c) {
           (groups[c.group] = groups[c.group] || []).push(c);
         });
-        select.innerHTML = Object.keys(groups).map(function (group) {
+        var optionsHtml = Object.keys(groups).map(function (group) {
           return '<optgroup label="' + esc(group) + '">'
             + groups[group].map(function (c) {
                 return '<option value="' + esc(c.id) + '">' + esc(c.label)
                   + " (" + c.count + " perguntas)</option>";
               }).join("") + "</optgroup>";
         }).join("");
+        select.innerHTML = optionsHtml;
+        var challengeSelect = $("challengeCategory");
+        if (challengeSelect) challengeSelect.innerHTML = optionsHtml;
       }
       return duelCategories;
     }).catch(function () { return []; });
@@ -362,7 +385,8 @@
     var summary = $("roomConfigSummary");
     if (summary) {
       summary.textContent = "Categoria: " + data.category_label
-        + " · " + data.effective_rounds + " perguntas";
+        + " · " + data.effective_rounds + " perguntas"
+        + (data.team_mode ? " · 👥 Equipes (placar somado por time)" : " · Individual");
     }
     var warning = $("roomConfigWarning");
     if (warning) {
@@ -380,15 +404,21 @@
       loadDuelCategories().then(function () {
         if ($("roundsSelect")) $("roundsSelect").value = String(data.total_rounds);
         if ($("categorySelect")) $("categorySelect").value = data.category;
+        if ($("teamModeSelect")) {
+          $("teamModeSelect").value = data.team_mode ? "equipes" : "individual";
+        }
       });
     }
+    renderTeamPick(data);
     var last = $("lastMatch");
     if (last) {
       if (data.last_ranking && data.last_ranking.length) {
         last.hidden = false;
         last.innerHTML = "<h4>🏁 Última partida</h4>"
+          + teamScoresHtml(data.team_scores)
           + '<ol class="duel-ranking">' + rankingHtml(data.last_ranking.map(function (r) {
-              return { id: r.id, username: r.username, points: r.points, connected: true };
+              return { id: r.id, username: r.username, points: r.points,
+                       connected: true, team: r.team };
             })) + "</ol>"
           + "<p>A sala continua aberta: o anfitrião pode ajustar e começar de novo.</p>";
       } else {
@@ -407,7 +437,9 @@
     (players || []).forEach(function (p) {
       html += '<li class="wp-in"><span class="wp-check">✓</span> '
         + esc(p.username) + (me && p.id === me.id ? " (você)" : "")
-        + (p.id === duel.hostId ? " 👑 anfitrião" : "") + " entrou</li>";
+        + (p.id === duel.hostId ? " 👑 anfitrião" : "")
+        + (p.team != null ? '<span class="team-badge t' + p.team + '">'
+            + TEAM_NAMES[p.team] + "</span>" : "") + " entrou</li>";
     });
     html += '<li class="wp-waiting"><span class="wp-spinner" aria-hidden="true"></span> '
       + ((players || []).length < 2
@@ -429,13 +461,43 @@
       var medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : (i + 1) + "º";
       return '<li class="' + (me ? "me" : "") + (p.connected === false ? " off" : "") + '">'
         + "<span>" + medal + " " + esc(p.username) + (me ? " (você)" : "")
+        + (p.team != null ? '<span class="team-badge t' + p.team + '">'
+            + TEAM_NAMES[p.team] + "</span>" : "")
         + (p.connected === false ? " · caiu" : "") + "</span>"
         + "<strong>" + fmt(p.points) + " pts</strong></li>";
     }).join("");
   }
-  function updateDuelScores(players) {
+  function teamScoresHtml(teamScores) {
+    if (!teamScores || !teamScores.length) return "";
+    return '<div class="team-scores">' + teamScores.map(function (t) {
+      var members = (t.members || []).map(function (m) {
+        return esc(m.username) + " (" + fmt(m.points) + ")";
+      }).join(" · ");
+      return '<div class="team-score t' + t.team + '"><b>'
+        + (t.team === 0 ? "&lt;/&gt; " : "{ } ") + esc(t.name) + "</b>"
+        + "<strong>" + fmt(t.points) + " pts</strong>"
+        + (members ? "<small>" + members + "</small>" : "<small>ninguém ainda</small>")
+        + "</div>";
+    }).join("") + "</div>";
+  }
+  function renderTeamPick(data) {
+    var box = $("teamPick");
+    if (!box) return;
+    box.hidden = !data.team_mode;
+    if (!data.team_mode) return;
+    var me = (data.players || []).filter(function (p) {
+      return currentUser && p.id === currentUser.id;
+    })[0];
+    $("teamBugBtn").classList.toggle("picked", !!me && me.team === 0);
+    $("teamArenaBtn").classList.toggle("picked", !!me && me.team === 1);
+    $("teamScoresLobby").innerHTML = teamScoresHtml(data.team_scores);
+  }
+  function updateDuelScores(players, teamScores) {
     if (players) duel.players = players;
     if (!players) return;
+    if ($("duelTeamScores")) {
+      $("duelTeamScores").innerHTML = teamScoresHtml(teamScores);
+    }
     $("duelRanking").innerHTML = rankingHtml(players);
     $("duelPlayersCount").textContent = "⚔️ " + players.length + " jogadores";
   }
@@ -464,7 +526,10 @@
       var me = currentUser && p.id === currentUser.id;
       return '<li class="' + (me ? "me" : "") + '"><span class="versus-face-sm">'
         + (me ? "&lt;/&gt;" : "{ }") + "</span><b>" + esc(p.username)
-        + (me ? " (você)" : "") + "</b><small>entrou ✓</small></li>";
+        + (me ? " (você)" : "")
+        + (p.team != null ? '<span class="team-badge t' + p.team + '">'
+            + TEAM_NAMES[p.team] + "</span>" : "")
+        + "</b><small>entrou ✓</small></li>";
     }).join("");
     $("versusSub").textContent = totalRounds + " perguntas"
       + (duel.categoryLabel ? " · " + duel.categoryLabel : "")
@@ -644,7 +709,7 @@
       duel.code = data.code;
       duel.finished = false;
       $("roomCodeBox").hidden = true;
-      updateDuelScores(data.players);
+      updateDuelScores(data.players, data.team_scores);
       duel.categoryLabel = data.category_label || null;
       duelStatus(data.requested_rounds && data.requested_rounds > data.total_rounds
         ? "Categoria com " + data.total_rounds + " perguntas: partida ajustada, sem repetir."
@@ -655,7 +720,7 @@
       duel.code = data.code;
       hideVersus();
       showDuelStage();
-      updateDuelScores(data.players);
+      updateDuelScores(data.players, data.team_scores);
       duelStatus("");
       renderDuelQuestion(data.question, data.round, data.total_rounds, data.time_seconds, false);
     });
@@ -672,7 +737,7 @@
     });
     s.on("duel:round_result", function (data) {
       clearInterval(duel.timer);
-      updateDuelScores(data.players);
+      updateDuelScores(data.players, data.team_scores);
       var mine = currentUser ? data.results[String(currentUser.id)] : null;
       var ok = mine && mine.correct;
       var fb = $("duelFeedback");
@@ -727,7 +792,7 @@
     });
     s.on("duel:state", function (data) {
       duel.code = data.code;
-      updateDuelScores(data.players);
+      updateDuelScores(data.players, data.team_scores);
       if (data.status === "waiting") {
         $("roomCodeBox").hidden = false;
         $("roomCodeText").textContent = data.code;
@@ -754,27 +819,46 @@
       duelAlert("");
       showDuelStage();
       duel.finished = true;
-      updateDuelScores(data.players);
-      var iWon = data.winner && currentUser && data.winner.id === currentUser.id;
+      updateDuelScores(data.players, data.team_scores);
+      var myTeam = currentUser ? (data.players.filter(function (p) {
+        return p.id === currentUser.id;
+      })[0] || {}).team : null;
+      var iWon = data.team_mode && data.winning_team != null
+        ? myTeam === data.winning_team
+        : data.winner && currentUser && data.winner.id === currentUser.id;
       var xp = currentUser ? data.xp_gained[String(currentUser.id)] : 0;
       var fb = $("duelFeedback");
       fb.className = "feedback show " + (iWon ? "ok" : data.draw ? "ok" : "no");
-      fb.innerHTML = "<h3>" + (data.draw ? "🤝 Empate no topo!"
-          : iWon ? "🏆 Você venceu!" : "🏆 " + esc(data.winner.username) + " venceu!")
+      fb.innerHTML = "<h3>" + (data.draw
+          ? (data.team_mode ? "🤝 Empate entre os times!" : "🤝 Empate no topo!")
+          : data.team_mode && data.winning_team_name
+            ? "🏆 " + esc(data.winning_team_name) + " venceu"
+              + (iWon ? " — seu time!" : "!")
+            : iWon ? "🏆 Você venceu!" : "🏆 " + esc(data.winner.username) + " venceu!")
         + (data.wo ? " (WO)" : "") + "</h3>"
+        + teamScoresHtml(data.team_scores)
         + '<ol class="duel-ranking in-feedback">'
         + rankingHtml((data.ranking || data.players).map(function (r) {
-            return { id: r.id, username: r.username, points: r.points, connected: true };
+            return { id: r.id, username: r.username, points: r.points,
+                     connected: true, team: r.team };
           })) + "</ol>"
-        + "<p>Você ganhou +" + fmt(xp) + " XP. Resultado salvo no perfil e no ranking.</p>"
+        + "<p>Você ganhou +" + fmt(xp) + " XP. Resultado salvo no perfil, no ranking "
+        + "e no seu relatório de desempenho.</p>"
         + '<div id="duelFeedbackBox"></div>'
-        + '<div class="stage-actions"><button class="btn btn-primary" type="button" id="backLobbyBtn">↩ Voltar à sala (revanche)</button></div>'
+        + '<div class="stage-actions"><button class="btn btn-primary" type="button" id="backLobbyBtn">↩ Voltar à sala (revanche)</button>'
+        + '<button class="btn btn-gold" type="button" id="duelReviewBtn">🔁 Revisar meus erros</button></div>'
         + "<p>A sala continua aberta com o mesmo código — ninguém precisa entrar de novo.</p>";
       duelStatus("");
       if (data.match_id) {
         wireFeedbackBox($("duelFeedbackBox"), { duel_match_id: data.match_id });
       }
       if (iWon) sfx("fanfare");
+      $("duelReviewBtn").addEventListener("click", function () {
+        duel.finished = false;
+        hideDuelStage();
+        loadReport();
+        document.getElementById("desempenho").scrollIntoView({ behavior: "smooth" });
+      });
       $("backLobbyBtn").addEventListener("click", function () {
         duel.finished = false;
         hideDuelStage();
@@ -791,6 +875,7 @@
         });
       }
       loadRanking();
+      loadReport();
     });
     s.on("duel:left", function () { resetLobby(); });
   }
@@ -799,11 +884,19 @@
     if (!socket) return;
     socket.emit("duel:config", {
       total_rounds: parseInt($("roundsSelect").value, 10),
-      category: $("categorySelect").value
+      category: $("categorySelect").value,
+      team_mode: $("teamModeSelect") && $("teamModeSelect").value === "equipes"
     });
   }
   if ($("roundsSelect")) $("roundsSelect").addEventListener("change", sendRoomConfig);
   if ($("categorySelect")) $("categorySelect").addEventListener("change", sendRoomConfig);
+  if ($("teamModeSelect")) $("teamModeSelect").addEventListener("change", sendRoomConfig);
+  if ($("teamBugBtn")) $("teamBugBtn").addEventListener("click", function () {
+    if (socket) socket.emit("duel:team", { team: 0 });
+  });
+  if ($("teamArenaBtn")) $("teamArenaBtn").addEventListener("click", function () {
+    if (socket) socket.emit("duel:team", { team: 1 });
+  });
   $("startDuelBtn").addEventListener("click", function () {
     if (socket) socket.emit("duel:start");
   });
@@ -860,8 +953,532 @@
     resetLobby();
   });
 
+  /* ---------- pergunta reutilizável (revisão + desafio) ----------
+     O texto da pergunta fica sempre visível no cartão, igual ao duelo. */
+  function questionCardHtml(q) {
+    var card = '<div class="q-meta"><span class="tag">' + esc(q.trail_label) + "</span>"
+      + (q.subject ? '<span class="tag">' + esc(q.subject) + "</span>" : "")
+      + '<span class="tag">' + (q.type === "mc" ? "múltipla escolha"
+        : q.type === "fill" ? "complete o código" : "ache o bug") + "</span></div>"
+      + '<p class="q-text">' + esc(q.q) + "</p>";
+    if (q.type === "bug") {
+      card += '<div class="bug-lines" role="group" aria-label="Linhas do código">';
+      q.lines.forEach(function (line, i) {
+        card += '<button type="button" class="bug-line" data-line="' + i + '">'
+          + '<span class="ln" style="background:' + LINE_COLORS[i % LINE_COLORS.length] + '">'
+          + (i + 1) + '</span><span class="code-text">' + esc(line) + "</span></button>";
+      });
+      card += "</div>";
+    } else if (q.code) {
+      card += '<div class="q-code">' + esc(q.code) + "</div>";
+    }
+    return card;
+  }
+
+  /* shuffleMc: embaralha no cliente devolvendo o índice original (revisão);
+     sem shuffle, devolve a posição mostrada (desafio, servidor confere). */
+  function renderAnswerZone(cardEl, zoneEl, q, shuffleMc, onAnswer) {
+    cardEl.innerHTML = questionCardHtml(q);
+    if (q.type === "mc") {
+      var order = q.opts.map(function (_, i) { return i; });
+      if (shuffleMc) {
+        for (var i = order.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+        }
+      }
+      zoneEl.innerHTML = '<div class="answers">' + order.map(function (optIdx, pos) {
+        return '<button type="button" class="ans c' + pos + '" data-opt="' + optIdx + '">'
+          + '<span class="shape">' + SHAPES[pos % SHAPES.length] + "</span>"
+          + '<span class="ans-text">' + esc(q.opts[optIdx]) + "</span></button>";
+      }).join("") + "</div>";
+      zoneEl.querySelectorAll(".ans").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          onAnswer(parseInt(btn.dataset.opt, 10), btn);
+        });
+      });
+    } else if (q.type === "fill") {
+      zoneEl.innerHTML = '<form class="fill-row">'
+        + '<input class="fill-input" type="text" autocomplete="off" '
+        + 'autocapitalize="off" spellcheck="false" placeholder="Digite o trecho que falta…" '
+        + 'aria-label="Trecho que falta no código">'
+        + '<button class="btn btn-primary" type="submit">Responder ▸</button></form>';
+      var input = zoneEl.querySelector(".fill-input");
+      zoneEl.querySelector("form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        onAnswer(input.value, null);
+      });
+    } else {
+      zoneEl.innerHTML = "";
+      cardEl.querySelectorAll(".bug-line").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          onAnswer(parseInt(btn.dataset.line, 10), btn);
+        });
+      });
+    }
+  }
+  function lockZone(cardEl, zoneEl) {
+    cardEl.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+    zoneEl.querySelectorAll("button, input").forEach(function (b) { b.disabled = true; });
+  }
+  function markZone(cardEl, zoneEl, correctIndex, myAnswer) {
+    if (correctIndex == null) return;
+    zoneEl.querySelectorAll(".ans").forEach(function (btn) {
+      var idx = parseInt(btn.dataset.opt, 10);
+      if (idx === correctIndex) btn.classList.add("correct-answer");
+      else if (idx === myAnswer) btn.classList.add("wrong-pick");
+      else btn.classList.add("dimmed");
+    });
+    cardEl.querySelectorAll(".bug-line").forEach(function (btn) {
+      var idx = parseInt(btn.dataset.line, 10);
+      if (idx === correctIndex) btn.classList.add("correct-answer");
+      else if (idx === myAnswer) btn.classList.add("wrong-pick");
+      else btn.classList.add("dimmed");
+    });
+  }
+
+  /* ---------- relatório de desempenho + revisão dos erros ---------- */
+  function barsHtml(rows) {
+    if (!rows || !rows.length) return '<p class="report-empty">Ainda sem respostas aqui.</p>';
+    return rows.map(function (r) {
+      return '<div class="bd-row"><span>' + esc(r.label) + "</span>"
+        + '<span class="bd-track"><span class="bd-fill" style="display:block;width:'
+        + r.accuracy + '%"></span></span><span class="bd-val">'
+        + r.correct + "/" + r.total + " · " + r.accuracy + "%</span></div>";
+    }).join("");
+  }
+
+  function loadReport() {
+    var box = $("reportBox");
+    if (!box) return;
+    if (!currentUser) {
+      box.innerHTML = '<p class="report-empty">Entre na sua conta para ver seu '
+        + "relatório por assunto, trilha e período — e refazer só o que você errou.</p>"
+        + '<div class="stage-actions" style="justify-content:flex-start">'
+        + '<button class="btn btn-gold" type="button" id="reportLoginBtn">Entrar / criar conta</button></div>';
+      $("reviewBox").hidden = true;
+      $("reportLoginBtn").addEventListener("click", function () { openAuth("login"); });
+      return;
+    }
+    api("/api/report").then(function (data) {
+      var r = data.report;
+      if (!r.answered) {
+        box.innerHTML = '<p class="report-empty">Você ainda não respondeu nenhuma '
+          + "pergunta logado. Joga uma rodada ali em cima e volta aqui: seu "
+          + "desempenho por assunto aparece na hora.</p>";
+        $("reviewBox").hidden = true;
+        return;
+      }
+      var tip = "";
+      if (r.weakest_subject) {
+        tip = '<p class="report-tip">🎯 Para repassar primeiro: <b>'
+          + esc(r.weakest_subject.label) + "</b> (" + r.weakest_subject.correct
+          + "/" + r.weakest_subject.total + " · " + r.weakest_subject.accuracy + "%)"
+          + (r.weakest_period && r.weakest_period.id !== r.weakest_subject.trail
+            ? " — o período mais fraco é o <b>" + esc(r.weakest_period.label)
+              + "</b> (" + r.weakest_period.accuracy + "%)." : ".")
+          + "</p>";
+      }
+      box.innerHTML =
+        '<div class="report-grid">'
+        + "<div class=\"report-stat\"><b>" + r.answered + "</b><span>respostas</span></div>"
+        + "<div class=\"report-stat\"><b>" + r.accuracy + "%</b><span>precisão geral</span></div>"
+        + "<div class=\"report-stat\"><b>" + r.last_7_days.accuracy + "%</b><span>últimos 7 dias ("
+        + r.last_7_days.answered + " resp.)</span></div>"
+        + "<div class=\"report-stat\"><b>" + r.review_pending + "</b><span>erros p/ revisar</span></div>"
+        + "</div>"
+        + tip
+        + '<div class="report-cols">'
+        + '<div class="report-card"><h3>Por assunto (cadeira)</h3>'
+        + barsHtml(r.by_subject.slice(0, 14)) + "</div>"
+        + '<div class="report-card"><h3>Por trilha</h3>' + barsHtml(r.by_trail)
+        + '<h3 style="margin-top:18px">Por período da faculdade</h3>'
+        + barsHtml(r.by_period) + "</div>"
+        + "</div>";
+      var reviewBox = $("reviewBox");
+      reviewBox.hidden = false;
+      $("reviewIntro").textContent = r.review_pending
+        ? "Você tem " + r.review_pending + (r.review_pending === 1
+            ? " pergunta" : " perguntas")
+          + " que errou e ainda não acertou depois. Refaz só elas, com a explicação a cada resposta — sem valer XP, é treino."
+        : "Nenhum erro pendente por aqui. 🎉 Quando errar alguma, ela aparece nesta fila para você refazer.";
+      $("reviewStage").innerHTML = r.review_pending
+        ? '<div class="stage-actions" style="justify-content:flex-start">'
+          + '<button class="btn btn-gold" type="button" id="startReviewBtn">🔁 Refazer só o que errei ('
+          + r.review_pending + ")</button></div>"
+        : "";
+      if (r.review_pending) {
+        $("startReviewBtn").addEventListener("click", startReview);
+      }
+    }).catch(function () {
+      box.innerHTML = '<p class="report-empty">Não consegui carregar seu relatório agora.</p>';
+    });
+  }
+
+  var review = { questions: [], idx: 0, locked: false };
+  function startReview() {
+    api("/api/review").then(function (data) {
+      review.questions = data.questions;
+      review.idx = 0;
+      if (!review.questions.length) { loadReport(); return; }
+      renderReviewQuestion();
+    }).catch(function (err) {
+      $("reviewStage").innerHTML = '<p class="report-empty">' + esc(err.message) + "</p>";
+    });
+  }
+  function renderReviewQuestion() {
+    var stage = $("reviewStage");
+    if (review.idx >= review.questions.length) {
+      stage.innerHTML = '<p class="report-tip">✅ Revisão terminada! '
+        + "O que você acertou saiu da fila; o que errou de novo continua guardado para a próxima.</p>";
+      sfx("fanfare");
+      loadReport();
+      return;
+    }
+    var q = review.questions[review.idx];
+    review.locked = false;
+    stage.innerHTML = '<p class="review-progress">Revisão '
+      + (review.idx + 1) + "/" + review.questions.length
+      + " — o texto da pergunta está aí, sem pressa.</p>"
+      + '<div class="q-card" id="reviewQCard"></div>'
+      + '<div id="reviewAnswerZone"></div>'
+      + '<div class="feedback" id="reviewFeedback" aria-live="polite"></div>';
+    renderAnswerZone($("reviewQCard"), $("reviewAnswerZone"), q, true,
+      function (answer, btn) {
+        if (review.locked) return;
+        review.locked = true;
+        lockZone($("reviewQCard"), $("reviewAnswerZone"));
+        if (btn) btn.classList.add("picked");
+        api("/api/review/answer", { method: "POST",
+          body: { question_id: q.id, answer: answer } }).then(function (data) {
+          markZone($("reviewQCard"), $("reviewAnswerZone"),
+                   data.correct_answer.index, answer);
+          var fb = $("reviewFeedback");
+          fb.className = "feedback show " + (data.correct ? "ok" : "no");
+          fb.innerHTML = "<h3>" + (data.correct
+              ? "✓ Agora foi! Saiu da fila."
+              : "✕ Ainda não — continua na fila para a próxima revisão.") + "</h3>"
+            + '<p>Resposta certa: <span class="right-ans">'
+            + esc(data.correct_answer.text) + "</span></p>"
+            + "<p>" + esc(data.correct_answer.explanation) + "</p>"
+            + '<div class="stage-actions"><button class="btn btn-primary" type="button" id="reviewNextBtn">'
+            + (review.idx + 1 < review.questions.length
+                ? "Próxima da revisão ▸" : "Terminar revisão ▸")
+            + "</button></div>";
+          sfx(data.correct ? "correct" : "wrong");
+          $("reviewNextBtn").addEventListener("click", function () {
+            review.idx++;
+            renderReviewQuestion();
+          });
+          $("reviewNextBtn").focus({ preventScroll: true });
+        }).catch(function (err) {
+          review.locked = false;
+          $("reviewFeedback").className = "feedback show no";
+          $("reviewFeedback").innerHTML = "<p>" + esc(err.message) + "</p>";
+        });
+      });
+  }
+
+  /* ---------- desafio assíncrono com prazo ---------- */
+  function loadChallengeCategories() { return loadDuelCategories(); }
+  function fmtDeadline(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString("pt-BR") + " às "
+      + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+  function challengeLink(code) {
+    return window.location.origin + window.location.pathname
+      + "?desafio=" + encodeURIComponent(code);
+  }
+  function challengeRankingHtml(challenge) {
+    if (!challenge.ranking.length) {
+      return '<p>Ninguém terminou ainda — seja o primeiro no ranking!</p>';
+    }
+    return '<ol class="duel-ranking">' + challenge.ranking.map(function (r) {
+      var me = currentUser && r.username === currentUser.username;
+      var medal = r.position === 1 ? "🥇" : r.position === 2 ? "🥈"
+        : r.position === 3 ? "🥉" : r.position + "º";
+      return '<li class="' + (me ? "me" : "") + '"><span>' + medal + " "
+        + esc(r.username) + (me ? " (você)" : "") + " · " + r.correct + "/"
+        + r.total + " acertos</span><strong>" + fmt(r.points) + " pts</strong></li>";
+    }).join("") + "</ol>";
+  }
+  function challengeDetailHtml(challenge) {
+    var title = challenge.title || "Desafio da BugArena";
+    var status = challenge.open
+      ? "⏳ Aberto até " + fmtDeadline(challenge.deadline_at)
+      : "🏁 Prazo encerrado em " + fmtDeadline(challenge.deadline_at);
+    var action = "";
+    if (challenge.you_finished) {
+      action = "<p>Você já terminou esse desafio com <b>" + fmt(challenge.you_points)
+        + " pts</b>. Uma tentativa por pessoa — o ranking é esse aí.</p>";
+    } else if (challenge.open) {
+      action = '<div class="stage-actions">'
+        + '<button class="btn btn-gold" type="button" data-challenge-play="'
+        + esc(challenge.code) + '">'
+        + (challenge.you_answered ? "Continuar o desafio ▸" : "Jogar o desafio ▸")
+        + "</button>"
+        + '<button class="btn btn-ghost-light" type="button" data-challenge-copy="'
+        + esc(challenge.code) + '">🔗 Copiar link</button></div>'
+        + (currentUser ? "" : "<p>Precisa estar logado para jogar — crie a conta e caia direto no desafio.</p>");
+    }
+    return '<div class="challenge-detail"><h4>' + esc(title) + "</h4>"
+      + '<p>Código <span class="challenge-code">' + esc(challenge.code) + "</span>"
+      + " · criado por " + esc(challenge.creator) + "</p>"
+      + "<p>" + esc(challenge.category_label) + " · " + challenge.total_rounds
+      + " perguntas · " + status + "</p>"
+      + action
+      + "<h4 style='margin-top:14px'>Ranking do desafio</h4>"
+      + challengeRankingHtml(challenge) + "</div>";
+  }
+  function wireChallengeDetail(container) {
+    container.querySelectorAll("[data-challenge-play]").forEach(function (btn) {
+      btn.addEventListener("click", function () { playChallenge(btn.dataset.challengePlay); });
+    });
+    container.querySelectorAll("[data-challenge-copy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var link = challengeLink(btn.dataset.challengeCopy);
+        function done() {
+          $("challengeJoinStatus").textContent =
+            "Link do desafio copiado! Quem abrir joga dentro do prazo: " + link;
+        }
+        if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, done);
+        else done();
+      });
+    });
+  }
+  function showChallenge(code) {
+    code = String(code || "").trim().toUpperCase();
+    if (!code) return;
+    $("challengeCodeInput").value = code;
+    $("challengeJoinStatus").textContent = "Buscando o desafio " + code + "…";
+    api("/api/challenges/" + encodeURIComponent(code)).then(function (data) {
+      $("challengeJoinStatus").textContent = "";
+      $("challengeDetail").innerHTML = challengeDetailHtml(data.challenge);
+      wireChallengeDetail($("challengeDetail"));
+      document.getElementById("desafio").scrollIntoView({ behavior: "smooth" });
+    }).catch(function (err) {
+      $("challengeJoinStatus").textContent = "⚠️ " + err.message;
+      $("challengeDetail").innerHTML = "";
+    });
+  }
+  function loadMyChallenges() {
+    var box = $("myChallenges");
+    if (!box || !currentUser) return;
+    api("/api/challenges/mine").then(function (data) {
+      var all = data.created.concat(data.joined);
+      if (!all.length) { box.innerHTML = ""; return; }
+      box.innerHTML = '<div class="my-challenges"><h3>Meus desafios</h3>'
+        + all.map(function (c) {
+            return '<div class="challenge-row"><span class="grow">'
+              + '<span class="challenge-code">' + esc(c.code) + "</span> "
+              + esc(c.title || "Desafio da BugArena")
+              + "<small>" + esc(c.category_label) + " · " + c.total_rounds
+              + " perguntas · " + (c.open
+                  ? "aberto até " + fmtDeadline(c.deadline_at)
+                  : "encerrado") + " · " + c.players_finished
+              + " terminaram" + (c.you_finished
+                  ? " · você fez " + fmt(c.you_points) + " pts" : "")
+              + "</small></span>"
+              + '<button class="btn btn-gold btn-small" type="button" data-challenge-open="'
+              + esc(c.code) + '">Ver / jogar ▸</button></div>';
+          }).join("") + "</div>";
+      box.querySelectorAll("[data-challenge-open]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          showChallenge(btn.dataset.challengeOpen);
+        });
+      });
+    }).catch(function () { /* lista é apoio; sem ela o resto funciona */ });
+  }
+
+  var challengePlay = { code: null, questions: [], answered: {}, idx: 0,
+    points: 0, timer: null, startedAt: 0, locked: false, roundSeconds: 60 };
+  function playChallenge(code) {
+    if (!currentUser) {
+      pendingChallengeCode = code;
+      openAuth("register");
+      $("challengeJoinStatus").textContent =
+        "Crie sua conta (ou entre) e você cai direto no desafio " + code + ".";
+      return;
+    }
+    api("/api/challenges/" + encodeURIComponent(code) + "/start",
+        { method: "POST" }).then(function (data) {
+      if (data.already_finished) {
+        showChallenge(code);
+        return;
+      }
+      challengePlay.code = code;
+      challengePlay.questions = data.questions;
+      challengePlay.roundSeconds = data.round_seconds || 60;
+      challengePlay.answered = {};
+      (data.answered_indexes || []).forEach(function (i) {
+        challengePlay.answered[i] = true;
+      });
+      challengePlay.points = 0;
+      challengePlay.idx = challengePlay.questions.findIndex(function (q) {
+        return !challengePlay.answered[q.index];
+      });
+      if (challengePlay.idx < 0) challengePlay.idx = 0;
+      $("challengeOverlay").hidden = false;
+      document.body.classList.add("duel-open");
+      $("challengeStage").scrollTop = 0;
+      renderChallengeQuestion();
+    }).catch(function (err) {
+      $("challengeJoinStatus").textContent = "⚠️ " + err.message;
+      showChallenge(code);
+    });
+  }
+  function closeChallenge() {
+    clearInterval(challengePlay.timer);
+    $("challengeOverlay").hidden = true;
+    document.body.classList.remove("duel-open");
+    if (challengePlay.code) showChallenge(challengePlay.code);
+    loadMyChallenges();
+  }
+  function renderChallengeQuestion() {
+    var q = challengePlay.questions[challengePlay.idx];
+    if (!q) { closeChallenge(); return; }
+    challengePlay.locked = false;
+    challengePlay.startedAt = Date.now();
+    $("challengeRoundLabel").textContent = "Pergunta " + (q.index + 1)
+      + "/" + challengePlay.questions.length;
+    $("challengeScoreLabel").textContent = fmt(challengePlay.points) + " pts";
+    $("challengeStatus").textContent = "Desafio " + challengePlay.code
+      + " — responde no seu ritmo, o prazo é o do desafio.";
+    var fb = $("challengeFeedback");
+    fb.className = "feedback";
+    fb.innerHTML = "";
+    renderAnswerZone($("challengeQCard"), $("challengeAnswerZone"), q, false,
+      function (answer, btn) { answerChallenge(q, answer, btn); });
+    clearInterval(challengePlay.timer);
+    var end = Date.now() + challengePlay.roundSeconds * 1000;
+    function tick() {
+      var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      $("challengeTimer").textContent = left;
+      $("challengeTimer").classList.toggle("low", left <= 5);
+      if (left <= 0) {
+        clearInterval(challengePlay.timer);
+        if (!challengePlay.locked) {
+          answerChallenge(q, null, null, true);
+        }
+      }
+    }
+    tick();
+    challengePlay.timer = setInterval(tick, 250);
+  }
+  function answerChallenge(q, answer, btn, timedOut) {
+    if (challengePlay.locked) return;
+    challengePlay.locked = true;
+    clearInterval(challengePlay.timer);
+    lockZone($("challengeQCard"), $("challengeAnswerZone"));
+    if (btn) btn.classList.add("picked");
+    var elapsed = Math.min(challengePlay.roundSeconds * 1000,
+                           Date.now() - challengePlay.startedAt);
+    var sentAnswer = timedOut ? null : answer;  // null = sem resposta
+    api("/api/challenges/" + encodeURIComponent(challengePlay.code) + "/answer",
+        { method: "POST", body: { index: q.index, answer: sentAnswer,
+                                   elapsed_ms: timedOut
+                                     ? challengePlay.roundSeconds * 1000
+                                     : Math.round(elapsed) } })
+      .then(function (data) {
+        challengePlay.answered[q.index] = true;
+        challengePlay.points += data.points;
+        $("challengeScoreLabel").textContent = fmt(challengePlay.points) + " pts";
+        markZone($("challengeQCard"), $("challengeAnswerZone"),
+                 data.correct_answer.index, timedOut ? null : answer);
+        var fb = $("challengeFeedback");
+        fb.className = "feedback show " + (data.correct ? "ok" : "no");
+        if (data.finished) {
+          fb.innerHTML = "<h3>🏁 Desafio terminado!</h3>"
+            + "<p>Você fez <b>" + fmt(data.result.points) + " pts</b> ("
+            + data.result.correct + "/" + data.result.total + " acertos) e ganhou +"
+            + fmt(data.result.xp_gained) + " XP.</p>"
+            + challengeRankingHtml(data.challenge)
+            + '<div class="stage-actions">'
+            + '<button class="btn btn-primary" type="button" id="challengeDoneBtn">Ver o desafio ▸</button>'
+            + '<button class="btn btn-gold" type="button" id="challengeReviewBtn">🔁 Revisar meus erros</button>'
+            + "</div>";
+          sfx("fanfare");
+          loadReport();
+          loadMyChallenges();
+          api("/api/auth/me").then(function (me) {
+            if (me.user) { currentUser = me.user; setXpPill(me.user.xp_total); }
+          });
+          $("challengeDoneBtn").addEventListener("click", closeChallenge);
+          $("challengeReviewBtn").addEventListener("click", function () {
+            closeChallenge();
+            document.getElementById("desempenho").scrollIntoView({ behavior: "smooth" });
+          });
+          return;
+        }
+        fb.innerHTML = "<h3>" + (timedOut ? "⏰ O tempo acabou!"
+            : data.correct ? "✓ Acertou!" : "✕ Não foi dessa vez.")
+          + (data.correct ? '<span class="fb-pts">+' + fmt(data.points) + " pts</span>" : "")
+          + "</h3>"
+          + '<p>Resposta certa: <span class="right-ans">'
+          + esc(data.correct_answer.text) + "</span></p>"
+          + "<p>" + esc(data.correct_answer.explanation) + "</p>"
+          + '<div class="stage-actions"><button class="btn btn-primary" type="button" id="challengeNextBtn">Próxima pergunta ▸</button></div>';
+        sfx(data.correct ? "correct" : "wrong");
+        $("challengeNextBtn").addEventListener("click", function () {
+          challengePlay.idx = challengePlay.questions.findIndex(function (item) {
+            return !challengePlay.answered[item.index];
+          });
+          renderChallengeQuestion();
+        });
+        $("challengeNextBtn").focus({ preventScroll: true });
+      }).catch(function (err) {
+        challengePlay.locked = false;
+        $("challengeStatus").textContent = "⚠️ " + err.message;
+      });
+  }
+
+  if ($("challengeCreateForm")) {
+    $("challengeCreateForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (!currentUser) {
+        openAuth("register");
+        $("challengeCreateStatus").textContent =
+          "Crie sua conta para criar o desafio — leva segundos.";
+        return;
+      }
+      $("challengeCreateStatus").textContent = "Criando desafio…";
+      api("/api/challenges", { method: "POST", body: {
+        title: $("challengeTitle").value,
+        category: $("challengeCategory").value,
+        total_rounds: parseInt($("challengeRounds").value, 10),
+        deadline_days: parseInt($("challengeDeadline").value, 10)
+      } }).then(function (data) {
+        $("challengeCreateStatus").innerHTML =
+          "✓ Desafio criado! Código <b>" + esc(data.challenge.code)
+          + "</b> — manda o link para a turma: " + esc(challengeLink(data.challenge.code));
+        $("challengeDetail").innerHTML = challengeDetailHtml(data.challenge);
+        wireChallengeDetail($("challengeDetail"));
+        loadMyChallenges();
+        sfx("correct");
+      }).catch(function (err) {
+        $("challengeCreateStatus").textContent = "⚠️ " + err.message;
+      });
+    });
+  }
+  if ($("challengeJoinForm")) {
+    $("challengeJoinForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      showChallenge($("challengeCodeInput").value);
+    });
+  }
+  if ($("challengeCloseBtn")) {
+    $("challengeCloseBtn").addEventListener("click", closeChallenge);
+  }
+
+
   /* ---------- início ---------- */
   window.BugArenaOnline = { saveSoloResult: saveSoloResult };
+  var challengeParam = new URLSearchParams(window.location.search).get("desafio");
+  if (challengeParam) {
+    pendingChallengeCode = challengeParam.trim().toUpperCase().slice(0, 8);
+    history.replaceState(null, "", window.location.pathname);
+  }
   var inviteParam = new URLSearchParams(window.location.search).get("sala");
   if (inviteParam) {
     pendingInviteCode = inviteParam.trim().toUpperCase().slice(0, 8);
@@ -873,13 +1490,29 @@
     renderAuth();
     loadRanking();
     loadPublicFeedback();
+    loadReport();
+    loadChallengeCategories();
     if (currentUser) {
+      loadMyChallenges();
+      if (pendingChallengeCode) {
+        var cCode = pendingChallengeCode;
+        pendingChallengeCode = null;
+        showChallenge(cCode);
+      }
       ensureSocket();  // reconecta em duelo pendente, se houver
       if (pendingInviteCode) {
         var code = pendingInviteCode;
         pendingInviteCode = null;
         joinRoomByCode(code);  // já logado: entra direto na sala
       }
+    } else if (pendingChallengeCode) {
+      var pendingCode = pendingChallengeCode;
+      pendingChallengeCode = null;
+      showChallenge(pendingCode);
+      $("challengeJoinStatus").textContent = "Você foi convidado para o desafio "
+        + pendingCode + "! Crie sua conta (ou entre) e jogue dentro do prazo.";
+      pendingChallengeCode = pendingCode;
+      openAuth("register");
     } else if (pendingInviteCode) {
       // sem login: cadastro direto; ao criar a conta, entra na sala sozinho
       $("joinCodeInput").value = pendingInviteCode;
@@ -891,6 +1524,9 @@
     renderAuth();
     loadRanking();
     loadPublicFeedback();
+    loadReport();
+    loadChallengeCategories();
+    if (pendingChallengeCode) showChallenge(pendingChallengeCode);
     if (pendingInviteCode) openAuth("register");
   });
 })();

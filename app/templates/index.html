@@ -9,8 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261213-admin2') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261213-admin2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css', v='20261215-quiz1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/online.css', v='20261215-quiz1') }}">
 </head>
 <body>
 
@@ -23,6 +23,8 @@
       <a href="#trilhas">Trilhas</a>
       <a href="#metodo">Método</a>
       <a href="#online">Duelo online</a>
+      <a href="#desempenho">Desempenho</a>
+      <a href="#desafio">Desafio</a>
       <a href="#ranking">Ranking</a>
     </nav>
     <button class="sound-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Ligar ou desligar o som do jogo">
@@ -314,6 +316,19 @@
                     <select id="categorySelect" aria-label="Categoria das perguntas">
                       <option value="todas">Todas as categorias</option>
                     </select></label>
+                  <label>Modo da sala
+                    <select id="teamModeSelect" aria-label="Modo da sala">
+                      <option value="individual">Individual (cada um por si)</option>
+                      <option value="equipes">Equipes (placar somado por time)</option>
+                    </select></label>
+                </div>
+                <div class="team-pick" id="teamPick" hidden>
+                  <p>Escolha seu time — o placar soma os pontos de todo mundo do time:</p>
+                  <div class="team-pick-btns">
+                    <button class="btn team-btn team-bug" type="button" id="teamBugBtn">&lt;/&gt; Time Bug</button>
+                    <button class="btn team-btn team-arena" type="button" id="teamArenaBtn">{ } Time Arena</button>
+                  </div>
+                  <div id="teamScoresLobby"></div>
                 </div>
                 <p class="room-config-warning" id="roomConfigWarning" aria-live="polite"></p>
               </div>
@@ -343,6 +358,7 @@
               <div class="duel-mid"><span class="duel-timer mono" id="duelTimer">60</span><small>segundos</small></div>
               <div class="duel-mid"><span id="duelPlayersCount">⚔️</span></div>
             </div>
+            <div id="duelTeamScores"></div>
             <ol class="duel-ranking" id="duelRanking" aria-label="Placar dos jogadores"></ol>
             <p class="duel-alert" id="duelAlert" role="alert" hidden></p>
             <div class="duel-versus" id="duelVersus" hidden>
@@ -355,6 +371,91 @@
             <div class="q-card" id="duelQCard"></div>
             <div id="duelAnswerZone"></div>
             <div class="feedback" id="duelFeedback" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="desempenho" style="padding-bottom:58px">
+    <div class="wrap">
+      <div class="road arena-panel">
+        <span class="panel-mark mono" aria-hidden="true">&lt;/&gt;</span>
+        <h2>Meu desempenho 📊</h2>
+        <p class="lead">Cada resposta sua — solo, duelo, desafio — entra aqui: precisão por assunto, trilha e período da faculdade, e o que repassar primeiro. Errou alguma? Ela fica guardada para você refazer só o que errou, com a explicação do lado.</p>
+        <div id="reportBox"><p class="lobby-status">Entre na sua conta para ver seu relatório.</p></div>
+        <div class="review-box" id="reviewBox" hidden>
+          <h3>🔁 Revisão dos seus erros</h3>
+          <p id="reviewIntro"></p>
+          <div id="reviewStage"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="below" id="desafio" style="padding-bottom:58px">
+    <div class="wrap">
+      <div class="road arena-panel">
+        <span class="panel-mark mono" aria-hidden="true">{ }</span>
+        <h2>Desafio com prazo ⏳</h2>
+        <p class="lead">Crie um desafio, mande o código ou o link para a turma e cada um joga quando quiser — dentro do prazo. Todo mundo responde as mesmas perguntas, uma tentativa por pessoa, e o ranking do desafio mostra quem mandou melhor.</p>
+        <div class="duel-lobby">
+          <div class="lobby-card">
+            <h3>Criar desafio</h3>
+            <p>Escolha categoria, quantidade e prazo. O código sai na hora.</p>
+            <form id="challengeCreateForm" class="challenge-form">
+              <label>Título (opcional)
+                <input id="challengeTitle" type="text" maxlength="60" placeholder="Ex.: Revisão de Banco de Dados"></label>
+              <label>Categoria
+                <select id="challengeCategory" aria-label="Categoria do desafio">
+                  <option value="todas">Todas as categorias</option>
+                </select></label>
+              <label>Quantidade de perguntas
+                <select id="challengeRounds" aria-label="Quantidade de perguntas do desafio">
+                  <option value="5">5 perguntas</option>
+                  <option value="10" selected>10 perguntas</option>
+                  <option value="15">15 perguntas</option>
+                  <option value="20">20 perguntas</option>
+                </select></label>
+              <label>Prazo para jogar
+                <select id="challengeDeadline" aria-label="Prazo do desafio">
+                  <option value="1">1 dia</option>
+                  <option value="3" selected>3 dias</option>
+                  <option value="7">7 dias</option>
+                  <option value="14">14 dias</option>
+                </select></label>
+              <button class="btn btn-gold" type="submit">Criar desafio ▸</button>
+            </form>
+            <p class="lobby-status" id="challengeCreateStatus" aria-live="polite"></p>
+          </div>
+          <div class="lobby-card">
+            <h3>Entrar num desafio</h3>
+            <p>Digite o código que te mandaram — ou abra o link do desafio.</p>
+            <form class="join-row" id="challengeJoinForm">
+              <input class="fill-input mono" id="challengeCodeInput" type="text" maxlength="8"
+                     autocomplete="off" autocapitalize="characters" spellcheck="false"
+                     placeholder="CÓDIGO" aria-label="Código do desafio">
+              <button class="btn btn-primary" type="submit">Ver desafio ▸</button>
+            </form>
+            <p class="lobby-status" id="challengeJoinStatus" aria-live="polite"></p>
+            <div id="challengeDetail"></div>
+          </div>
+        </div>
+        <div id="myChallenges"></div>
+        <div class="duel-overlay" id="challengeOverlay" hidden>
+          <div class="duel-stage" id="challengeStage" role="dialog" aria-modal="true" aria-label="Desafio com prazo">
+            <div class="duel-head">
+              <div class="duel-mid"><span id="challengeRoundLabel">Pergunta 1/10</span></div>
+              <div class="duel-mid"><span class="duel-timer mono" id="challengeTimer">60</span><small>segundos</small></div>
+              <div class="duel-mid"><span id="challengeScoreLabel">0 pts</span></div>
+            </div>
+            <p class="lobby-status" id="challengeStatus" aria-live="polite"></p>
+            <div class="q-card" id="challengeQCard"></div>
+            <div id="challengeAnswerZone"></div>
+            <div class="feedback" id="challengeFeedback" aria-live="polite"></div>
+            <div class="duel-actions">
+              <button class="btn btn-ghost btn-small" type="button" id="challengeCloseBtn">Pausar e voltar depois</button>
+            </div>
           </div>
         </div>
       </div>
@@ -425,7 +526,7 @@
 
 <!-- cliente Socket.IO 4.7.5 (MIT) vendorizado: sem depender de CDN -->
 <script src="{{ url_for('static', filename='js/vendor/socket.io.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/game.js', v='20261213-admin2') }}"></script>
-<script src="{{ url_for('static', filename='js/online.js', v='20261213-admin2') }}"></script>
+<script src="{{ url_for('static', filename='js/game.js', v='20261215-quiz1') }}"></script>
+<script src="{{ url_for('static', filename='js/online.js', v='20261215-quiz1') }}"></script>
 </body>
 </html>

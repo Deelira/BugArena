@@ -105,8 +105,9 @@ def create_app(config_overrides=None):
         return "Página não encontrada.", 404
 
     with app.app_context():
-        db.create_all()  # cria tabelas novas (ex.: feedbacks)
+        db.create_all()  # cria tabelas novas (feedbacks, answer_logs, challenges…)
         _migrate_users_table()
+        _migrate_duel_tables()
         _promote_admin_from_env()
 
     return app
@@ -132,6 +133,31 @@ def _migrate_users_table():
         for name, ddl in additions.items():
             if name not in columns:
                 conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
+
+
+def _add_missing_columns(table, additions_sqlite, additions_pg):
+    """ALTER TABLE só nas colunas que faltam; nunca apaga nem reescreve
+    dados existentes (XP e histórico ficam intactos)."""
+    inspector = inspect(db.engine)
+    if table not in inspector.get_table_names():
+        return
+    columns = {c["name"] for c in inspector.get_columns(table)}
+    additions = additions_sqlite if db.engine.dialect.name == "sqlite" else additions_pg
+    with db.engine.begin() as conn:
+        for name, ddl in additions.items():
+            if name not in columns:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
+def _migrate_duel_tables():
+    """Modo equipes: colunas novas em duel_matches/duel_participants."""
+    _add_missing_columns(
+        "duel_matches",
+        {"team_mode": "BOOLEAN NOT NULL DEFAULT 0", "winning_team": "INTEGER"},
+        {"team_mode": "BOOLEAN NOT NULL DEFAULT FALSE", "winning_team": "INTEGER"})
+    _add_missing_columns(
+        "duel_participants",
+        {"team": "INTEGER"}, {"team": "INTEGER"})
 
 
 def _promote_admin_from_env():
